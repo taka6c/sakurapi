@@ -1,0 +1,147 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #EAF0EC;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F2F6F3;
+  --text-primary: #16241B;
+  --text-secondary: #4A5D50;
+  --sage-600: #3D634B;
+  --sage-btn: #3D634B;
+  --sage-soft: #DCE7DF;
+  --pocket-bg: #496C55;
+  --pocket-ink: #FFFFFF;
+  --pocket-ink-soft: #E6F2EA;
+  --income: #1F6E43;
+  --income-bg: #E3F4EA;
+  --danger: #B83227;
+  --danger-bg: #FDECEB;
+  --danger-ink: #9E2319;
+  --warning: #9A5B00;
+  --warning-bg: #FEF3DC;
+  --warning-ink: #7C4700;
+  --border-subtle: #D5E0D8;
+  --focus-ring: #2C523B;
+  --dock-bg: rgba(255, 255, 255, 0.88);
+  --dock-border: rgba(61, 99, 75, 0.16);
+  --shadow-lift: 0 14px 32px -12px rgba(22, 36, 27, 0.18);
+  --shadow-card-stack: 0 8px 18px -6px rgba(17, 24, 20, 0.24);
+  --gauge-track: #DFE7E2;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #111814;
+  --bg-surface: #19231D;
+  --bg-subtle: #223027;
+  --text-primary: #EDF4EF;
+  --text-secondary: #A8BCB0;
+  --sage-600: #78B08A;
+  --sage-btn: #2F593F;
+  --sage-soft: #263B2D;
+  --pocket-bg: #2C4736;
+  --pocket-ink: #F2F7F4;
+  --pocket-ink-soft: #CDE0D3;
+  --income: #63D297;
+  --income-bg: #1A3526;
+  --danger: #FF7B72;
+  --danger-bg: #3B1B1A;
+  --danger-ink: #FFB4AE;
+  --warning: #F2B44F;
+  --warning-bg: #362810;
+  --warning-ink: #FAD48B;
+  --border-subtle: #2D3E33;
+  --focus-ring: #8CC99E;
+  --dock-bg: rgba(25, 35, 29, 0.88);
+  --dock-border: rgba(168, 188, 176, 0.18);
+  --shadow-lift: 0 18px 36px -12px rgba(0, 0, 0, 0.55);
+  --shadow-card-stack: 0 10px 20px -6px rgba(0, 0, 0, 0.45);
+  --gauge-track: #29382F;
+}
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+  }
+
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"],
+  [role="switch"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2.5px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pocket-surface {
+  background-color: var(--pocket-bg);
+  color: var(--pocket-ink);
+  position: relative;
+  overflow: hidden;
+}
+
+.pocket-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.14;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Glassmorphism capped strictly to 2 mobile/tablet floating dock bars (R-10) */
+.glass-dock {
+  background-color: var(--dock-bg);
+  border: 1px solid var(--dock-border);
+  box-shadow: var(--shadow-lift);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.safe-pb {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

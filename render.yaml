@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: sakurapi-financial-assistant
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      - key: DB_PATH
+        value: /app/data/sakurapi.db
+      - key: SHEETS_MODE
+        value: apps_script
+      - key: SHEETS_WEBHOOK_URL
+        value: https://script.google.com/macros/s/AKfycbztVpi8Nkuno8XxYD69qizp3hEInTxvMbLe_l7G8rBGYnS6cxANu2fyEueFgYXVEQa7kg/exec

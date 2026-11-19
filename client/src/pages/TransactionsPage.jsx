@@ -1,0 +1,260 @@
+import { useMemo, useState } from 'react';
+import { formatDateIndo, formatRp, formatTimeShort } from '../lib/formatters.js';
+import { CategoryBadgeGlyph, DownloadIcon, EditIcon, PlusIcon, TrashIcon } from '../components/Icons.jsx';
+import { EmptyState } from '../components/StateViews.jsx';
+
+export default function TransactionsPage({
+  transactions = [],
+  accounts = [],
+  hideBalances,
+  onOpenQuickLog,
+  onEditTransaction,
+  onDeleteTransaction
+}) {
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [accountFilter, setAccountFilter] = useState('all');
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+      if (accountFilter !== 'all' && tx.account_id !== accountFilter && tx.to_account_id !== accountFilter) return false;
+      if (q) {
+        const hay = `${tx.category} ${tx.note} ${tx.account_name} ${tx.to_account_name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [transactions, search, typeFilter, accountFilter]);
+
+  const groupedByDate = useMemo(() => {
+    const map = new Map();
+    for (const tx of filtered) {
+      const key = tx.occurred_date || 'Lainnya';
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(tx);
+    }
+    return Array.from(map.entries());
+  }, [filtered]);
+
+  return (
+    <div className="space-y-5">
+      {/* Toolbar */}
+      <section
+        aria-label="Filter dan ekspor transaksi"
+        className="rounded-3xl p-4 sm:p-5 border space-y-3"
+        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenQuickLog('expense')}
+              className="min-h-11 px-4 py-2 rounded-xl text-sm font-bold text-white flex items-center gap-2"
+              style={{ backgroundColor: 'var(--sage-btn)' }}
+            >
+              <PlusIcon size={16} />
+              <span>Catat Baru</span>
+            </button>
+            <a
+              href="/api/settings/export/csv"
+              download="sakurapi-transaksi.csv"
+              className="min-h-11 px-4 py-2 rounded-xl text-sm font-semibold border inline-flex items-center gap-2"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)'
+              }}
+            >
+              <DownloadIcon size={16} />
+              <span>Unduh CSV</span>
+            </a>
+          </div>
+
+          <span className="text-xs font-semibold tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+            Menampilkan {filtered.length} dari {transactions.length} catatan
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label htmlFor="filter-search" className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Cari Catatan atau Kategori
+            </label>
+            <input
+              id="filter-search"
+              type="search"
+              placeholder="Ketik makan, bensin, gaji..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full min-h-11 px-3.5 rounded-xl border text-sm"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="filter-type" className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Tipe Transaksi
+            </label>
+            <select
+              id="filter-type"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className="w-full min-h-11 px-3.5 rounded-xl border text-sm font-medium"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            >
+              <option value="all">Semua Tipe</option>
+              <option value="expense">Pengeluaran</option>
+              <option value="income">Pemasukan</option>
+              <option value="transfer">Transfer Antar Dompet</option>
+              <option value="savings">Setoran Target</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-account" className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Dompet
+            </label>
+            <select
+              id="filter-account"
+              value={accountFilter}
+              onChange={(e) => setAccountFilter(e.target.value)}
+              className="w-full min-h-11 px-3.5 rounded-xl border text-sm font-medium"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            >
+              <option value="all">Semua Dompet</option>
+              {accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>{acc.name}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </section>
+
+      {transactions.length === 0 ? (
+        <EmptyState
+          title="Buku Catatan Masih Kosong"
+          description="Setiap pengeluaran, pemasukan, transfer antar dompet, atau setoran target tabungan akan tercatat rapi di sini dan tersinkron ke Google Spreadsheet."
+          actionLabel="Catat Transaksi Pertama"
+          onAction={() => onOpenQuickLog('expense')}
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="Tidak Ada Transaksi Cocok"
+          description="Ubah kata kunci pencarian atau setel ulang filter tipe dan dompet."
+          actionLabel="Reset Filter"
+          onAction={() => {
+            setSearch('');
+            setTypeFilter('all');
+            setAccountFilter('all');
+          }}
+        />
+      ) : (
+        <div className="space-y-4">
+          {groupedByDate.map(([dateKey, items]) => (
+            <section
+              key={dateKey}
+              aria-label={`Transaksi tanggal ${formatDateIndo(dateKey)}`}
+              className="rounded-3xl p-4 sm:p-5 border"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            >
+              <h2 className="font-display font-bold text-sm mb-3" style={{ color: 'var(--text-secondary)' }}>
+                {formatDateIndo(dateKey)} ({dateKey})
+              </h2>
+              <ul className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                {items.map((tx) => {
+                  const isIncome = tx.type === 'income';
+                  const isTransfer = tx.type === 'transfer';
+                  const isSavings = tx.type === 'savings';
+
+                  return (
+                    <li key={tx.id} className="py-3.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                        <span
+                          className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                          style={{
+                            backgroundColor: isIncome ? 'var(--income-bg)' : 'var(--bg-subtle)',
+                            color: isIncome ? 'var(--income)' : 'var(--sage-600)'
+                          }}
+                        >
+                          <CategoryBadgeGlyph category={tx.category} type={tx.type} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                              {tx.category}
+                            </p>
+                            <span
+                              className="px-2 py-0.5 rounded-md text-[11px] font-semibold shrink-0"
+                              style={{
+                                backgroundColor: tx.sync_status === 'synced' ? 'var(--income-bg)' : tx.sync_status === 'error' ? 'var(--danger-bg)' : 'var(--bg-subtle)',
+                                color: tx.sync_status === 'synced' ? 'var(--income)' : tx.sync_status === 'error' ? 'var(--danger-ink)' : 'var(--text-secondary)'
+                              }}
+                            >
+                              {tx.sync_status === 'synced' ? 'Tersinkron' : tx.sync_status === 'error' ? 'Gagal Sync' : 'Lokal'}
+                            </span>
+                          </div>
+                          <p className="text-xs break-words mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                            {tx.account_name}
+                            {tx.to_account_name ? ` -> ${tx.to_account_name}` : ''}
+                            {tx.goal_name ? ` -> Target: ${tx.goal_name}` : ''}
+                            {tx.note ? ` | ${tx.note}` : ''}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-2 pl-[52px] sm:pl-0 shrink-0">
+                        <div className="text-left sm:text-right mr-1">
+                          <p
+                            className="font-display font-bold text-sm sm:text-base tabular-nums"
+                            style={{
+                              color: isIncome
+                                ? 'var(--income)'
+                                : isTransfer || isSavings
+                                  ? 'var(--text-primary)'
+                                  : 'var(--danger-ink)'
+                            }}
+                          >
+                            {isIncome ? '+' : isTransfer ? '' : '-'}
+                            {formatRp(tx.amount, { masked: hideBalances })}
+                          </p>
+                          <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                            {formatTimeShort(tx.occurred_at)}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          {!isSavings && (
+                            <button
+                              type="button"
+                              onClick={() => onEditTransaction(tx)}
+                              aria-label={`Ubah transaksi ${tx.category}`}
+                              className="min-w-11 min-h-11 flex items-center justify-center rounded-xl border"
+                              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                            >
+                              <EditIcon size={16} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onDeleteTransaction(tx.id)}
+                            aria-label={`Hapus transaksi ${tx.category}`}
+                            className="min-w-11 min-h-11 flex items-center justify-center rounded-xl border"
+                            style={{ backgroundColor: 'var(--danger-bg)', borderColor: 'var(--danger)', color: 'var(--danger-ink)' }}
+                          >
+                            <TrashIcon size={16} />
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

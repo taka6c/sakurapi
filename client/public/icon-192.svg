@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <rect width="192" height="192" rx="44" fill="#3D634B"/>
+  <rect x="34" y="46" width="124" height="28" rx="10" fill="#78B08A"/>
+  <rect x="28" y="60" width="136" height="90" rx="22" fill="#EAF0EC"/>
+  <path d="M68 60C68 60 76 80 96 80C116 80 124 60 124 60" stroke="#3D634B" stroke-width="6" stroke-linecap="round"/>
+  <rect x="112" y="96" width="38" height="24" rx="12" fill="#3D634B"/>
+  <circle cx="124" cy="108" r="5" fill="#EAF0EC"/>
+  <text x="48" y="122" fill="#16241B" font-family="system-ui, sans-serif" font-weight="700" font-size="30">SR</text>
+</svg>

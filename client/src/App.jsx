@@ -1,0 +1,468 @@
+import { useState, useEffect, useCallback } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { api } from './lib/api.js';
+import { formatRp, getCurrentMonth } from './lib/formatters.js';
+import {
+  notifyBrowserAlarm,
+  playAlarmSound,
+  playWarningPing,
+  stopAlarmSound,
+  unlockAudio
+} from './lib/alarmAudio.js';
+import AppShell from './components/AppShell.jsx';
+import { ErrorState, LoadingState } from './components/StateViews.jsx';
+import QuickLogModal from './components/QuickLogModal.jsx';
+import AccountModal from './components/AccountModal.jsx';
+import DailyAlarmModal from './components/DailyAlarmModal.jsx';
+import WalletPage from './pages/WalletPage.jsx';
+import BudgetsPage from './pages/BudgetsPage.jsx';
+import GoalsPage from './pages/GoalsPage.jsx';
+import InsightsPage from './pages/InsightsPage.jsx';
+import TransactionsPage from './pages/TransactionsPage.jsx';
+import SettingsPage from './pages/SettingsPage.jsx';
+import { CloseIcon } from './components/Icons.jsx';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('wallet');
+  const [month, setMonth] = useState(getCurrentMonth());
+  const [theme, setTheme] = useState(() => localStorage.getItem('sakurapi_theme') || 'light');
+  const [hideBalances, setHideBalances] = useState(() => localStorage.getItem('sakurapi_hide') === 'true');
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  const [accounts, setAccounts] = useState([]);
+  const [accountSummary, setAccountSummary] = useState({ totalAssets: 0, totalLiabilities: 0, netWorth: 0 });
+  const [transactions, setTransactions] = useState([]);
+  const [budgetData, setBudgetData] = useState(null);
+  const [goalsData, setGoalsData] = useState(null);
+  const [insightsData, setInsightsData] = useState(null);
+  const [settings, setSettings] = useState({});
+  const [dailyBudget, setDailyBudget] = useState(null);
+  const [alarms, setAlarms] = useState([]);
+
+  const [quickLogState, setQuickLogState] = useState({ open: false, type: 'expense', editingTx: null });
+  const [accountModalState, setAccountModalState] = useState({ open: false, editingAccount: null });
+  const [alarmModalOpen, setAlarmModalOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const notify = useCallback((message, tone = 'info') => {
+    setToast({ id: Date.now(), message, tone });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('sakurapi_theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#111814' : '#3D634B');
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    localStorage.setItem('sakurapi_hide', String(hideBalances));
+  }, [hideBalances]);
+
+  const refreshAll = useCallback(async (targetMonth = month) => {
+    try {
+      const [accRes, txRes, budRes, goalRes, insRes, setRes] = await Promise.all([
+        api.getAccounts(),
+        api.getTransactions({ limit: 300 }),
+        api.getBudgets(targetMonth),
+        api.getGoals(),
+        api.getInsights(targetMonth),
+        api.getSettings()
+      ]);
+
+      setAccounts(accRes.accounts || []);
+      setAccountSummary(accRes.summary || { totalAssets: 0, totalLiabilities: 0, netWorth: 0 });
+      setTransactions(txRes.transactions || []);
+      setBudgetData(budRes);
+      setGoalsData(goalRes);
+      setInsightsData(insRes);
+      setSettings(setRes.settings || {});
+      setDailyBudget(setRes.dailyBudget || txRes.dailyBudget || null);
+      setAlarms(setRes.alarms || []);
+      setLoadError('');
+    } catch (err) {
+      setLoadError(err?.message || 'Tidak dapat terhubung ke server SakuRapi.');
+    } finally {
+      setLoading(false);
+    }
+  }, [month]);
+
+  useEffect(() => {
+    refreshAll(month);
+  }, [month, refreshAll]);
+
+  function handleToggleTheme() {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }
+
+  function handleOpenQuickLog(type = 'expense') {
+    setQuickLogState({ open: true, type, editingTx: null });
+  }
+
+  function handleEditTransaction(tx) {
+    setQuickLogState({ open: true, type: tx.type, editingTx: tx });
+  }
+
+  async function handleSubmitTransaction(payload, editingId) {
+    const res = editingId
+      ? await api.updateTransaction(editingId, payload)
+      : await api.createTransaction(payload);
+
+    await refreshAll(month);
+
+    if (res.dailyBudget?.alarmTriggered) {
+      playAlarmSound(res.dailyBudget.sound, res.dailyBudget.volume);
+      notifyBrowserAlarm(formatRp(res.dailyBudget.spent), formatRp(res.dailyBudget.limit));
+      setAlarmModalOpen(true);
+    } else if (res.dailyBudget?.warning80Triggered) {
+      playWarningPing(res.dailyBudget.volume);
+      notify(`Peringatan: Belanja hari ini mencapai ${res.dailyBudget.percent}% dari batas harian.`, 'warning');
+    } else {
+      notify(editingId ? 'Transaksi berhasil diperbarui.' : 'Transaksi berhasil dicatat.', 'success');
+    }
+  }
+
+  async function handleDeleteTransaction(id) {
+    await api.deleteTransaction(id);
+    await refreshAll(month);
+    notify('Transaksi dihapus dan saldo dikembalikan.', 'success');
+  }
+
+  async function handleSaveAccount(payload, editingId) {
+    if (editingId) {
+      await api.updateAccount(editingId, payload);
+      notify('Dompet berhasil diperbarui.', 'success');
+    } else {
+      await api.createAccount(payload);
+      notify('Dompet baru ditambahkan.', 'success');
+    }
+    await refreshAll(month);
+  }
+
+  async function handleDeleteAccount(id) {
+    try {
+      await api.deleteAccount(id, false);
+    } catch (err) {
+      if (err.message.includes('memiliki')) {
+        await api.deleteAccount(id, true);
+      } else {
+        throw err;
+      }
+    }
+    await refreshAll(month);
+    notify('Dompet berhasil dihapus.', 'success');
+  }
+
+  async function handleSaveBudget(payload) {
+    await api.saveBudget(payload);
+    await refreshAll(month);
+    notify('Anggaran kategori disimpan.', 'success');
+  }
+
+  async function handleDeleteBudget(id) {
+    await api.deleteBudget(id);
+    await refreshAll(month);
+    notify('Kategori anggaran dihapus.', 'success');
+  }
+
+  async function handleCreateGoal(payload) {
+    await api.createGoal(payload);
+    await refreshAll(month);
+    notify('Target tabungan baru dibuat.', 'success');
+  }
+
+  async function handleUpdateGoal(id, payload) {
+    await api.updateGoal(id, payload);
+    await refreshAll(month);
+    notify('Target tabungan diperbarui.', 'success');
+  }
+
+  async function handleContributeGoal(id, payload) {
+    await api.contributeGoal(id, payload);
+    await refreshAll(month);
+    notify('Setoran tabungan berhasil dicatat.', 'success');
+  }
+
+  async function handleDeleteGoal(id) {
+    await api.deleteGoal(id);
+    await refreshAll(month);
+    notify('Target tabungan dihapus.', 'success');
+  }
+
+  async function handleSaveSettings(payload) {
+    const res = await api.updateSettings(payload);
+    setSettings(res.settings || {});
+    setDailyBudget(res.dailyBudget || null);
+    await refreshAll(month);
+  }
+
+  function handleTestAlarm(soundOverride, volOverride) {
+    unlockAudio();
+    const s = soundOverride || dailyBudget?.sound || settings?.daily_alarm_sound || 'chime';
+    const v = volOverride ?? dailyBudget?.volume ?? settings?.daily_alarm_volume ?? 0.8;
+    playAlarmSound(s, v);
+    notify('Suara alarm batas harian diputar.', 'info');
+  }
+
+  async function handleMuteToday() {
+    stopAlarmSound();
+    await api.muteAlarmToday();
+    setAlarmModalOpen(false);
+    await refreshAll(month);
+    notify('Alarm batas harian dimatikan untuk hari ini.', 'info');
+  }
+
+  async function handleUnmute() {
+    await api.unmuteAlarm();
+    await refreshAll(month);
+    notify('Alarm batas harian diaktifkan kembali.', 'success');
+  }
+
+  async function handleSyncNow() {
+    setSyncing(true);
+    try {
+      const res = await api.syncSheets();
+      await refreshAll(month);
+      notify(`Sinkronisasi Google Sheets selesai (${res.counts?.Transaksi || 0} transaksi).`, 'success');
+    } catch (err) {
+      await refreshAll(month);
+      notify(err?.message || 'Sinkronisasi ke Google Sheets gagal.', 'error');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function handlePullSheets() {
+    setSyncing(true);
+    try {
+      const res = await api.pullSheets();
+      await refreshAll(month);
+      notify(`Berhasil menarik ${res.imported?.Transaksi || 0} transaksi dari Google Sheets.`, 'success');
+    } catch (err) {
+      notify(err?.message || 'Gagal menarik data dari Google Sheets.', 'error');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function handleLoadDemo() {
+    await api.loadDemo();
+    await refreshAll(month);
+    notify('Data contoh berhasil dimuat untuk simulasi.', 'success');
+  }
+
+  async function handleClearDemo() {
+    await api.clearDemo();
+    await refreshAll(month);
+    notify('Seluruh data contoh telah dibersihkan.', 'success');
+  }
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <AppShell
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onOpenQuickLog={handleOpenQuickLog}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        dailyBudget={dailyBudget}
+        settings={settings}
+        onClearDemo={handleClearDemo}
+        onSyncNow={handleSyncNow}
+        syncing={syncing}
+      >
+        {loading ? (
+          <LoadingState />
+        ) : loadError ? (
+          <ErrorState message={loadError} onRetry={() => refreshAll(month)} />
+        ) : (
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+            >
+              {activeTab === 'wallet' && (
+                <WalletPage
+                  accounts={accounts}
+                  accountSummary={accountSummary}
+                  transactions={transactions}
+                  dailyBudget={dailyBudget}
+                  settings={settings}
+                  hideBalances={hideBalances}
+                  onToggleHide={() => setHideBalances((v) => !v)}
+                  onAddAccount={() => setAccountModalState({ open: true, editingAccount: null })}
+                  onEditAccount={(acc) => setAccountModalState({ open: true, editingAccount: acc })}
+                  onOpenQuickLog={handleOpenQuickLog}
+                  onEditTransaction={handleEditTransaction}
+                  onNavigate={setActiveTab}
+                  onTestAlarm={() => handleTestAlarm()}
+                  onMuteToday={handleMuteToday}
+                  onUnmute={handleUnmute}
+                  onLoadDemo={handleLoadDemo}
+                />
+              )}
+
+              {activeTab === 'budgets' && (
+                <BudgetsPage
+                  month={month}
+                  onChangeMonth={setMonth}
+                  budgetData={budgetData}
+                  hideBalances={hideBalances}
+                  onSaveBudget={handleSaveBudget}
+                  onDeleteBudget={handleDeleteBudget}
+                  onTestAlarm={() => handleTestAlarm()}
+                  onMuteToday={handleMuteToday}
+                  onUnmute={handleUnmute}
+                  onOpenSettings={() => setActiveTab('settings')}
+                />
+              )}
+
+              {activeTab === 'goals' && (
+                <GoalsPage
+                  goalsData={goalsData}
+                  accounts={accounts}
+                  hideBalances={hideBalances}
+                  onCreateGoal={handleCreateGoal}
+                  onUpdateGoal={handleUpdateGoal}
+                  onContributeGoal={handleContributeGoal}
+                  onDeleteGoal={handleDeleteGoal}
+                />
+              )}
+
+              {activeTab === 'insights' && (
+                <InsightsPage
+                  month={month}
+                  onChangeMonth={setMonth}
+                  insights={insightsData}
+                  hideBalances={hideBalances}
+                  theme={theme}
+                  onOpenQuickLog={handleOpenQuickLog}
+                  onLoadDemo={handleLoadDemo}
+                />
+              )}
+
+              {activeTab === 'transactions' && (
+                <TransactionsPage
+                  transactions={transactions}
+                  accounts={accounts}
+                  hideBalances={hideBalances}
+                  onOpenQuickLog={handleOpenQuickLog}
+                  onEditTransaction={handleEditTransaction}
+                  onDeleteTransaction={handleDeleteTransaction}
+                />
+              )}
+
+              {activeTab === 'settings' && (
+                <SettingsPage
+                  settings={settings}
+                  alarms={alarms}
+                  theme={theme}
+                  onToggleTheme={handleToggleTheme}
+                  onSaveSettings={handleSaveSettings}
+                  onTestAlarm={handleTestAlarm}
+                  onSyncNow={handleSyncNow}
+                  onPullSheets={handlePullSheets}
+                  onLoadDemo={handleLoadDemo}
+                  onClearDemo={handleClearDemo}
+                  onNotify={notify}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        )}
+      </AppShell>
+
+      <QuickLogModal
+        open={quickLogState.open}
+        initialType={quickLogState.type}
+        editingTx={quickLogState.editingTx}
+        accounts={accounts}
+        dailyBudget={dailyBudget}
+        onClose={() => setQuickLogState((s) => ({ ...s, open: false, editingTx: null }))}
+        onSubmit={handleSubmitTransaction}
+      />
+
+      <AccountModal
+        open={accountModalState.open}
+        editingAccount={accountModalState.editingAccount}
+        onClose={() => setAccountModalState({ open: false, editingAccount: null })}
+        onSave={handleSaveAccount}
+        onDelete={handleDeleteAccount}
+      />
+
+      <DailyAlarmModal
+        open={alarmModalOpen}
+        dailyBudget={dailyBudget}
+        onClose={() => {
+          stopAlarmSound();
+          setAlarmModalOpen(false);
+        }}
+        onMuteToday={handleMuteToday}
+        onOpenSettings={() => {
+          stopAlarmSound();
+          setAlarmModalOpen(false);
+          setActiveTab('settings');
+        }}
+      />
+
+      {/* Accessible Status Toast */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: -14 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            className="fixed top-4 right-4 z-50 max-w-sm rounded-2xl px-4 py-3 border flex items-center justify-between gap-3"
+            style={{
+              backgroundColor:
+                toast.tone === 'error'
+                  ? 'var(--danger-bg)'
+                  : toast.tone === 'warning'
+                    ? 'var(--warning-bg)'
+                    : 'var(--bg-surface)',
+              borderColor:
+                toast.tone === 'error'
+                  ? 'var(--danger)'
+                  : toast.tone === 'warning'
+                    ? 'var(--warning)'
+                    : 'var(--sage-600)',
+              color:
+                toast.tone === 'error'
+                  ? 'var(--danger-ink)'
+                  : toast.tone === 'warning'
+                    ? 'var(--warning-ink)'
+                    : 'var(--text-primary)',
+              boxShadow: 'var(--shadow-lift)'
+            }}
+          >
+            <span className="text-xs sm:text-sm font-semibold">{toast.message}</span>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Tutup notifikasi"
+              className="min-w-8 min-h-8 flex items-center justify-center rounded-lg"
+            >
+              <CloseIcon size={15} />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </MotionConfig>
+  );
+}
