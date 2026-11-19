@@ -1,0 +1,1099 @@
+import { getTodayDate, getCurrentMonth, shiftMonth } from './formatters.js';
+
+const STORAGE_KEY = 'sakurapi_cloud_db_v1';
+const DEFAULT_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbztVpi8Nkuno8XxYD69qizp3hEInTxvMbLe_l7G8rBGYnS6cxANu2fyEueFgYXVEQa7kg/exec';
+
+const SHORT_MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function newId() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return 'sr-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function shiftDays(dateStr, deltaDays) {
+  const d = new Date(`${dateStr}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function formatMonthShort(monthStr) {
+  const [y, m] = monthStr.split('-').map(Number);
+  return `${SHORT_MONTHS_ID[m - 1] || m} ${String(y).slice(2)}`;
+}
+
+function getDefaultState() {
+  return {
+    accounts: [],
+    transactions: [],
+    budgets: [],
+    goals: [],
+    alarms: [],
+    hydratedFromSheets: false,
+    settings: {
+      profile_name: 'Pengguna SakuRapi',
+      profile_initials: 'SR',
+      profile_avatar: '',
+      daily_budget_limit: 150000,
+      daily_alarm_enabled: true,
+      daily_alarm_warning_80: true,
+      daily_alarm_sound: 'chime',
+      daily_alarm_volume: 0.8,
+      daily_alarm_muted_date: '',
+      sheets_mode: 'apps_script',
+      sheets_webhook_url: DEFAULT_WEBHOOK_URL,
+      sheets_spreadsheet_id: '',
+      sheets_service_email: '',
+      sheets_private_key_configured: false,
+      sheets_auto_sync: true,
+      sheets_last_sync: '',
+      sheets_last_error: '',
+      demo_mode: false
+    }
+  };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return getDefaultState();
+    const parsed = JSON.parse(raw);
+    const def = getDefaultState();
+    return {
+      ...def,
+      ...parsed,
+      settings: {
+        ...def.settings,
+        ...(parsed.settings || {}),
+        sheets_webhook_url: parsed.settings?.sheets_webhook_url || DEFAULT_WEBHOOK_URL,
+        sheets_mode: parsed.settings?.sheets_mode || 'apps_script'
+      }
+    };
+  } catch {
+    return getDefaultState();
+  }
+}
+
+function saveState(state) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore quota error
+  }
+}
+
+function computeNetWorthSummary(accounts) {
+  let totalAssets = 0;
+  let totalLiabilities = 0;
+  for (const acc of accounts) {
+    const bal = Number(acc.balance || 0);
+    if (bal >= 0) totalAssets += bal;
+    else totalLiabilities += Math.abs(bal);
+  }
+  return {
+    totalAssets,
+    totalLiabilities,
+    netWorth: totalAssets - totalLiabilities
+  };
+}
+
+function computeDailyBudgetStatus(state, dateStr = getTodayDate()) {
+  const s = state.settings;
+  const limit = Math.max(0, Number(s.daily_budget_limit) || 0);
+  const spent = state.transactions
+    .filter((tx) => tx.type === 'expense' && tx.occurred_date === dateStr)
+    .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+
+  const remaining = limit - spent;
+  const percent = limit > 0 ? Math.round((spent / limit) * 100) : 0;
+  const alarmEnabled = Boolean(s.daily_alarm_enabled);
+  const warning80Enabled = Boolean(s.daily_alarm_warning_80);
+  const isMutedToday = s.daily_alarm_muted_date === dateStr;
+
+  let status = 'safe';
+  if (limit > 0 && spent >= limit) status = 'exceeded';
+  else if (limit > 0 && percent >= 80) status = 'warning';
+
+  return {
+    date: dateStr,
+    limit,
+    spent,
+    remaining,
+    percent,
+    status,
+    alarmEnabled,
+    warning80Enabled,
+    isMutedToday,
+    sound: s.daily_alarm_sound || 'chime',
+    volume: Number(s.daily_alarm_volume ?? 0.8)
+  };
+}
+
+function applyTransactionBalance(state, tx, direction = 1) {
+  const now = nowIso();
+  const delta = Number(tx.amount || 0) * direction;
+  const sourceAcc = state.accounts.find((a) => a.id === tx.account_id);
+
+  if (tx.type === 'expense' && sourceAcc) {
+    sourceAcc.balance = Number(sourceAcc.balance || 0) - delta;
+    sourceAcc.updated_at = now;
+  } else if (tx.type === 'income' && sourceAcc) {
+    sourceAcc.balance = Number(sourceAcc.balance || 0) + delta;
+    sourceAcc.updated_at = now;
+  } else if (tx.type === 'transfer') {
+    if (sourceAcc) {
+      sourceAcc.balance = Number(sourceAcc.balance || 0) - delta;
+      sourceAcc.updated_at = now;
+    }
+    const targetAcc = state.accounts.find((a) => a.id === tx.to_account_id);
+    if (targetAcc) {
+      targetAcc.balance = Number(targetAcc.balance || 0) + delta;
+      targetAcc.updated_at = now;
+    }
+  } else if (tx.type === 'savings') {
+    if (sourceAcc) {
+      sourceAcc.balance = Number(sourceAcc.balance || 0) - delta;
+      sourceAcc.updated_at = now;
+    }
+    const goal = state.goals.find((g) => g.id === tx.goal_id);
+    if (goal) {
+      goal.saved_amount = Math.max(0, Number(goal.saved_amount || 0) + delta);
+      goal.updated_at = now;
+      if (goal.status !== 'archived') {
+        goal.status = goal.saved_amount >= goal.target_amount ? 'completed' : 'active';
+      }
+    }
+  }
+}
+
+function enrichTransactions(state, rows) {
+  const accMap = new Map(state.accounts.map((a) => [a.id, a]));
+  const goalMap = new Map(state.goals.map((g) => [g.id, g.name]));
+  return rows.map((tx) => ({
+    ...tx,
+    account_name: accMap.get(tx.account_id)?.name || 'Dompet dihapus',
+    account_color: accMap.get(tx.account_id)?.color_theme || 'sage',
+    to_account_name: tx.to_account_id ? (accMap.get(tx.to_account_id)?.name || 'Dompet dihapus') : null,
+    goal_name: tx.goal_id ? (goalMap.get(tx.goal_id) || 'Target dihapus') : null
+  }));
+}
+
+// Call Google Apps Script using text/plain CORS simple request (no preflight OPTIONS block in browsers)
+async function callAppsScriptDirect(webhookUrl, payload) {
+  const url = (webhookUrl || '').trim();
+  if (!url) throw new Error('URL Web App Google Apps Script belum diisi.');
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload),
+    redirect: 'follow'
+  });
+  const text = await res.text();
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(`Respon Apps Script tidak valid (HTTP ${res.status}). Pastikan akses Web App diset "Siapa saja" (Anyone).`);
+  }
+  if (!parsed.ok) {
+    throw new Error(parsed.error || 'Google Apps Script mengembalikan kegagalan.');
+  }
+  return parsed;
+}
+
+function buildDatasets(state) {
+  const accMap = new Map(state.accounts.map((a) => [a.id, a.name]));
+  return {
+    Transaksi: state.transactions.map((tx) => [
+      tx.id,
+      tx.occurred_date,
+      tx.occurred_at,
+      tx.type,
+      Number(tx.amount),
+      tx.category,
+      tx.account_id,
+      accMap.get(tx.account_id) || '',
+      tx.to_account_id || '',
+      tx.goal_id || '',
+      tx.note || '',
+      'synced',
+      tx.updated_at
+    ]),
+    Dompet: state.accounts.map((a) => [
+      a.id,
+      a.name,
+      a.provider || '',
+      a.type,
+      Number(a.balance),
+      Number(a.credit_limit || 0),
+      a.color_theme || 'sage',
+      a.note || '',
+      Number(a.sort_order || 0),
+      a.updated_at
+    ]),
+    Anggaran: state.budgets.map((b) => [
+      b.id,
+      b.month,
+      b.category,
+      Number(b.amount_limit),
+      b.updated_at
+    ]),
+    Target_Tabungan: state.goals.map((g) => [
+      g.id,
+      g.name,
+      g.icon || 'shield',
+      g.color || 'sage',
+      Number(g.target_amount),
+      Number(g.saved_amount),
+      g.deadline || '',
+      g.priority || 'sedang',
+      g.status || 'active',
+      g.note || '',
+      g.updated_at
+    ]),
+    Log_Alarm: state.alarms.map((al) => [
+      al.id,
+      al.triggered_date,
+      Number(al.daily_limit),
+      Number(al.spent_amount),
+      al.transaction_id || '',
+      al.acknowledged ? 'Ya' : 'Belum',
+      al.created_at
+    ])
+  };
+}
+
+let autoSyncRunning = false;
+
+function triggerCloudAutoSync() {
+  const state = loadState();
+  if (state.settings.sheets_mode !== 'apps_script' || !state.settings.sheets_auto_sync || !state.settings.sheets_webhook_url) {
+    return;
+  }
+  if (autoSyncRunning) return;
+  autoSyncRunning = true;
+  setTimeout(async () => {
+    try {
+      await cloudApi.syncSheets();
+    } catch {
+      // error stored in settings.sheets_last_error
+    } finally {
+      autoSyncRunning = false;
+    }
+  }, 80);
+}
+
+let initialHydratePromise = null;
+
+async function ensureHydratedFromSheets() {
+  const state = loadState();
+  if (state.hydratedFromSheets) return;
+  if (state.accounts.length > 0 || state.transactions.length > 0) {
+    state.hydratedFromSheets = true;
+    saveState(state);
+    return;
+  }
+  if (state.settings.sheets_mode !== 'apps_script' || !state.settings.sheets_webhook_url) {
+    return;
+  }
+  if (!initialHydratePromise) {
+    initialHydratePromise = cloudApi.pullSheets()
+      .catch(() => {})
+      .finally(() => {
+        const s = loadState();
+        s.hydratedFromSheets = true;
+        saveState(s);
+        initialHydratePromise = null;
+      });
+  }
+  await initialHydratePromise;
+}
+
+export const cloudApi = {
+  async getAccounts() {
+    await ensureHydratedFromSheets();
+    const state = loadState();
+    const sorted = [...state.accounts].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+    return {
+      accounts: sorted,
+      summary: computeNetWorthSummary(sorted)
+    };
+  },
+
+  async createAccount(body) {
+    const state = loadState();
+    const now = nowIso();
+    const maxOrder = state.accounts.reduce((m, a) => Math.max(m, Number(a.sort_order || 0)), 0);
+    const account = {
+      id: newId(),
+      name: String(body.name || '').trim(),
+      provider: String(body.provider || '').trim(),
+      type: body.type || 'bank',
+      balance: Number(body.balance) || 0,
+      credit_limit: Number(body.credit_limit) || 0,
+      color_theme: body.color_theme || 'sage',
+      note: String(body.note || '').trim(),
+      sort_order: maxOrder + 1,
+      is_demo: 0,
+      created_at: now,
+      updated_at: now
+    };
+    state.accounts.push(account);
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      account,
+      accounts: state.accounts,
+      summary: computeNetWorthSummary(state.accounts)
+    };
+  },
+
+  async updateAccount(id, body) {
+    const state = loadState();
+    const idx = state.accounts.findIndex((a) => a.id === id);
+    if (idx === -1) throw new Error('Dompet tidak ditemukan.');
+    state.accounts[idx] = {
+      ...state.accounts[idx],
+      ...body,
+      balance: body.balance !== undefined ? Number(body.balance) : state.accounts[idx].balance,
+      credit_limit: body.credit_limit !== undefined ? Number(body.credit_limit) : state.accounts[idx].credit_limit,
+      updated_at: nowIso()
+    };
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      account: state.accounts[idx],
+      accounts: state.accounts,
+      summary: computeNetWorthSummary(state.accounts)
+    };
+  },
+
+  async deleteAccount(id) {
+    const state = loadState();
+    state.transactions = state.transactions.filter((tx) => tx.account_id !== id && tx.to_account_id !== id);
+    state.accounts = state.accounts.filter((a) => a.id !== id);
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      deletedId: id,
+      accounts: state.accounts,
+      summary: computeNetWorthSummary(state.accounts)
+    };
+  },
+
+  async getTransactions(params = {}) {
+    await ensureHydratedFromSheets();
+    const state = loadState();
+    let rows = [...state.transactions].sort((a, b) =>
+      `${b.occurred_date}${b.occurred_at}`.localeCompare(`${a.occurred_date}${a.occurred_at}`)
+    );
+    if (params.month) {
+      rows = rows.filter((t) => (t.occurred_date || '').slice(0, 7) === params.month);
+    }
+    if (params.type) {
+      rows = rows.filter((t) => t.type === params.type);
+    }
+    return {
+      transactions: enrichTransactions(state, rows),
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
+  },
+
+  async createTransaction(body) {
+    const state = loadState();
+    const now = nowIso();
+    const today = getTodayDate();
+    const occurredDate = body.occurred_date || today;
+    const beforeDaily = computeDailyBudgetStatus(state, today);
+
+    const tx = {
+      id: newId(),
+      type: body.type || 'expense',
+      amount: Number(body.amount) || 0,
+      category: body.category || 'Lainnya',
+      account_id: body.account_id,
+      to_account_id: body.type === 'transfer' ? body.to_account_id : null,
+      goal_id: body.type === 'savings' ? body.goal_id : null,
+      note: String(body.note || '').trim(),
+      occurred_at: `${occurredDate}T${now.slice(11)}`,
+      occurred_date: occurredDate,
+      sync_status: 'pending',
+      is_demo: 0,
+      created_at: now,
+      updated_at: now
+    };
+
+    state.transactions.unshift(tx);
+    applyTransactionBalance(state, tx, 1);
+
+    const dailyBudget = computeDailyBudgetStatus(state, today);
+    let alarmTriggered = false;
+    let warning80Triggered = false;
+
+    if (tx.type === 'expense' && occurredDate === today && dailyBudget.limit > 0 && dailyBudget.alarmEnabled && !dailyBudget.isMutedToday) {
+      if (dailyBudget.spent >= dailyBudget.limit) {
+        alarmTriggered = true;
+        state.alarms.unshift({
+          id: newId(),
+          triggered_date: today,
+          daily_limit: dailyBudget.limit,
+          spent_amount: dailyBudget.spent,
+          transaction_id: tx.id,
+          acknowledged: 0,
+          created_at: now
+        });
+      } else if (dailyBudget.warning80Enabled && beforeDaily.percent < 80 && dailyBudget.percent >= 80) {
+        warning80Triggered = true;
+      }
+    }
+
+    saveState(state);
+    triggerCloudAutoSync();
+
+    return {
+      transaction: enrichTransactions(state, [tx])[0],
+      dailyBudget: {
+        ...dailyBudget,
+        alarmTriggered,
+        warning80Triggered
+      }
+    };
+  },
+
+  async updateTransaction(id, body) {
+    const state = loadState();
+    const idx = state.transactions.findIndex((t) => t.id === id);
+    if (idx === -1) throw new Error('Transaksi tidak ditemukan.');
+    const existing = state.transactions[idx];
+    applyTransactionBalance(state, existing, -1);
+
+    const now = nowIso();
+    const today = getTodayDate();
+    const occurredDate = body.occurred_date || existing.occurred_date;
+    const updated = {
+      ...existing,
+      type: body.type || existing.type,
+      amount: Number(body.amount) || existing.amount,
+      category: body.category || existing.category,
+      account_id: body.account_id || existing.account_id,
+      to_account_id: body.type === 'transfer' ? body.to_account_id : null,
+      note: body.note !== undefined ? body.note : existing.note,
+      occurred_date: occurredDate,
+      occurred_at: `${occurredDate}T${now.slice(11)}`,
+      sync_status: 'pending',
+      updated_at: now
+    };
+
+    state.transactions[idx] = updated;
+    applyTransactionBalance(state, updated, 1);
+    const dailyBudget = computeDailyBudgetStatus(state, today);
+    const alarmTriggered =
+      updated.type === 'expense' &&
+      occurredDate === today &&
+      dailyBudget.limit > 0 &&
+      dailyBudget.alarmEnabled &&
+      !dailyBudget.isMutedToday &&
+      dailyBudget.spent >= dailyBudget.limit;
+
+    saveState(state);
+    triggerCloudAutoSync();
+
+    return {
+      transaction: enrichTransactions(state, [updated])[0],
+      dailyBudget: { ...dailyBudget, alarmTriggered, warning80Triggered: false }
+    };
+  },
+
+  async deleteTransaction(id) {
+    const state = loadState();
+    const existing = state.transactions.find((t) => t.id === id);
+    if (!existing) throw new Error('Transaksi tidak ditemukan.');
+    applyTransactionBalance(state, existing, -1);
+    state.transactions = state.transactions.filter((t) => t.id !== id);
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      deletedId: id,
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
+  },
+
+  async getBudgets(month = getCurrentMonth()) {
+    await ensureHydratedFromSheets();
+    const state = loadState();
+    const monthBudgets = state.budgets
+      .filter((b) => b.month === month)
+      .sort((a, b) => Number(b.amount_limit) - Number(a.amount_limit));
+
+    const spendMap = new Map();
+    for (const tx of state.transactions) {
+      if (tx.type === 'expense' && (tx.occurred_date || '').slice(0, 7) === month) {
+        spendMap.set(tx.category, (spendMap.get(tx.category) || 0) + Number(tx.amount || 0));
+      }
+    }
+
+    let totalBudget = 0;
+    let totalSpentBudgeted = 0;
+    const categories = monthBudgets.map((b) => {
+      const spent = spendMap.get(b.category) || 0;
+      const limit = Number(b.amount_limit);
+      totalBudget += limit;
+      totalSpentBudgeted += spent;
+      const remaining = limit - spent;
+      const percent = limit > 0 ? Math.round((spent / limit) * 100) : 0;
+      return {
+        ...b,
+        spent,
+        remaining,
+        percent,
+        status: percent >= 100 ? 'exceeded' : percent >= 80 ? 'warning' : 'safe'
+      };
+    });
+
+    const unbudgetedCategories = Array.from(spendMap.entries())
+      .filter(([cat]) => !monthBudgets.some((b) => b.category === cat))
+      .map(([category, spent]) => ({ category, spent }));
+
+    return {
+      month,
+      overview: {
+        totalBudget,
+        totalSpent: totalSpentBudgeted,
+        remaining: totalBudget - totalSpentBudgeted,
+        percent: totalBudget > 0 ? Math.round((totalSpentBudgeted / totalBudget) * 100) : 0
+      },
+      categories,
+      unbudgetedCategories,
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
+  },
+
+  async saveBudget(body) {
+    const state = loadState();
+    const now = nowIso();
+    const idx = state.budgets.findIndex((b) => b.month === body.month && b.category === body.category);
+    let saved;
+    if (idx >= 0) {
+      state.budgets[idx] = {
+        ...state.budgets[idx],
+        amount_limit: Number(body.amount_limit),
+        is_demo: 0,
+        updated_at: now
+      };
+      saved = state.budgets[idx];
+    } else {
+      saved = {
+        id: newId(),
+        month: body.month,
+        category: body.category,
+        amount_limit: Number(body.amount_limit),
+        is_demo: 0,
+        created_at: now,
+        updated_at: now
+      };
+      state.budgets.push(saved);
+    }
+    saveState(state);
+    triggerCloudAutoSync();
+    return { budget: saved };
+  },
+
+  async deleteBudget(id) {
+    const state = loadState();
+    state.budgets = state.budgets.filter((b) => b.id !== id);
+    saveState(state);
+    triggerCloudAutoSync();
+    return { deletedId: id };
+  },
+
+  async getGoals() {
+    await ensureHydratedFromSheets();
+    const state = loadState();
+    const today = getTodayDate();
+    const enriched = state.goals.map((g) => {
+      const target = Number(g.target_amount || 0);
+      const saved = Number(g.saved_amount || 0);
+      const percent = target > 0 ? Math.min(100, Math.round((saved / target) * 100)) : 0;
+      let daysLeft = null;
+      if (g.deadline && /^\d{4}-\d{2}-\d{2}$/.test(g.deadline)) {
+        const diffMs = new Date(`${g.deadline}T00:00:00Z`) - new Date(`${today}T00:00:00Z`);
+        daysLeft = Math.ceil(diffMs / 86400000);
+      }
+      return {
+        ...g,
+        percent,
+        remaining: Math.max(0, target - saved),
+        days_left: daysLeft
+      };
+    });
+
+    const activeGoals = enriched.filter((g) => g.status !== 'archived');
+    const totalSaved = activeGoals.reduce((s, g) => s + Number(g.saved_amount || 0), 0);
+    const totalTarget = activeGoals.reduce((s, g) => s + Number(g.target_amount || 0), 0);
+
+    return {
+      goals: enriched,
+      summary: {
+        totalSaved,
+        totalTarget,
+        remaining: Math.max(0, totalTarget - totalSaved),
+        overallPercent: totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0,
+        counts: {
+          active: enriched.filter((g) => g.status === 'active').length,
+          completed: enriched.filter((g) => g.status === 'completed').length,
+          archived: enriched.filter((g) => g.status === 'archived').length
+        }
+      }
+    };
+  },
+
+  async createGoal(body) {
+    const state = loadState();
+    const now = nowIso();
+    const saved = Math.max(0, Number(body.saved_amount) || 0);
+    const target = Math.max(1, Number(body.target_amount) || 1);
+    const goal = {
+      id: newId(),
+      name: String(body.name || '').trim(),
+      icon: body.icon || 'shield',
+      color: body.color || 'sage',
+      target_amount: target,
+      saved_amount: saved,
+      deadline: body.deadline || '',
+      priority: body.priority || 'sedang',
+      status: saved >= target ? 'completed' : 'active',
+      note: body.note || '',
+      is_demo: 0,
+      created_at: now,
+      updated_at: now
+    };
+    state.goals.unshift(goal);
+    saveState(state);
+    triggerCloudAutoSync();
+    return { goal };
+  },
+
+  async updateGoal(id, body) {
+    const state = loadState();
+    const idx = state.goals.findIndex((g) => g.id === id);
+    if (idx === -1) throw new Error('Target tidak ditemukan.');
+    const cur = state.goals[idx];
+    const nextTarget = body.target_amount !== undefined ? Number(body.target_amount) : cur.target_amount;
+    const nextSaved = body.saved_amount !== undefined ? Number(body.saved_amount) : cur.saved_amount;
+    let nextStatus = body.status ?? cur.status;
+    if (nextStatus !== 'archived') {
+      nextStatus = nextSaved >= nextTarget ? 'completed' : 'active';
+    }
+    state.goals[idx] = {
+      ...cur,
+      ...body,
+      target_amount: nextTarget,
+      saved_amount: nextSaved,
+      status: nextStatus,
+      updated_at: nowIso()
+    };
+    saveState(state);
+    triggerCloudAutoSync();
+    return { goal: state.goals[idx] };
+  },
+
+  async contributeGoal(id, body) {
+    const state = loadState();
+    const goal = state.goals.find((g) => g.id === id);
+    if (!goal) throw new Error('Target tidak ditemukan.');
+    const now = nowIso();
+    const occurredDate = body.occurred_date || getTodayDate();
+    const tx = {
+      id: newId(),
+      type: 'savings',
+      amount: Number(body.amount) || 0,
+      category: 'Tabungan Target',
+      account_id: body.account_id,
+      to_account_id: null,
+      goal_id: goal.id,
+      note: body.note || `Setoran ke ${goal.name}`,
+      occurred_at: `${occurredDate}T${now.slice(11)}`,
+      occurred_date: occurredDate,
+      sync_status: 'pending',
+      is_demo: 0,
+      created_at: now,
+      updated_at: now
+    };
+    state.transactions.unshift(tx);
+    applyTransactionBalance(state, tx, 1);
+    saveState(state);
+    triggerCloudAutoSync();
+    return { goal, transaction: tx };
+  },
+
+  async deleteGoal(id) {
+    const state = loadState();
+    state.goals = state.goals.filter((g) => g.id !== id);
+    saveState(state);
+    triggerCloudAutoSync();
+    return { deletedId: id };
+  },
+
+  async getInsights(month = getCurrentMonth()) {
+    await ensureHydratedFromSheets();
+    const state = loadState();
+    const summary = computeNetWorthSummary(state.accounts);
+
+    let monthIncome = 0;
+    let monthExpense = 0;
+    let monthSavings = 0;
+    const catMap = new Map();
+
+    for (const tx of state.transactions) {
+      if ((tx.occurred_date || '').slice(0, 7) === month) {
+        const amt = Number(tx.amount || 0);
+        if (tx.type === 'income') monthIncome += amt;
+        else if (tx.type === 'expense') {
+          monthExpense += amt;
+          catMap.set(tx.category, (catMap.get(tx.category) || 0) + amt);
+        } else if (tx.type === 'savings') monthSavings += amt;
+      }
+    }
+
+    const positiveAccounts = state.accounts
+      .filter((a) => Number(a.balance) > 0)
+      .sort((a, b) => Number(b.balance) - Number(a.balance));
+    const positiveTotal = positiveAccounts.reduce((s, a) => s + Number(a.balance), 0);
+    const assetAllocation = positiveAccounts.map((a) => ({
+      id: a.id,
+      name: a.name,
+      provider: a.provider,
+      type: a.type,
+      color_theme: a.color_theme,
+      amount: Number(a.balance),
+      percent: positiveTotal > 0 ? Math.round((Number(a.balance) / positiveTotal) * 1000) / 10 : 0
+    }));
+
+    const categoryBreakdown = Array.from(catMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([category, spent]) => ({
+        category,
+        spent,
+        percent: monthExpense > 0 ? Math.round((spent / monthExpense) * 100) : 0
+      }));
+
+    const today = getTodayDate();
+    const dailyLimit = Math.max(0, Number(state.settings.daily_budget_limit) || 0);
+    const dailyTrend14d = [];
+    for (let i = -13; i <= 0; i++) {
+      const d = shiftDays(today, i);
+      const spent = state.transactions
+        .filter((tx) => tx.type === 'expense' && tx.occurred_date === d)
+        .reduce((s, tx) => s + Number(tx.amount || 0), 0);
+      dailyTrend14d.push({
+        date: d,
+        label: `${d.slice(8, 10)}/${d.slice(5, 7)}`,
+        spent,
+        limit: dailyLimit,
+        exceeded: dailyLimit > 0 && spent >= dailyLimit
+      });
+    }
+
+    const cashflow6m = [];
+    for (let i = -5; i <= 0; i++) {
+      const m = shiftMonth(month, i);
+      let inc = 0;
+      let exp = 0;
+      for (const tx of state.transactions) {
+        if ((tx.occurred_date || '').slice(0, 7) === m) {
+          if (tx.type === 'income') inc += Number(tx.amount || 0);
+          else if (tx.type === 'expense') exp += Number(tx.amount || 0);
+        }
+      }
+      cashflow6m.push({
+        month: m,
+        label: formatMonthShort(m),
+        income: inc,
+        expense: exp,
+        net: inc - exp
+      });
+    }
+
+    return {
+      month,
+      netWorth: summary.netWorth,
+      totalAssets: summary.totalAssets,
+      totalLiabilities: summary.totalLiabilities,
+      monthIncome,
+      monthExpense,
+      monthSavings,
+      monthNetDelta: monthIncome - monthExpense,
+      assetAllocation,
+      categoryBreakdown,
+      dailyTrend14d,
+      cashflow6m
+    };
+  },
+
+  async getSettings() {
+    const state = loadState();
+    return {
+      settings: state.settings,
+      dailyBudget: computeDailyBudgetStatus(state),
+      alarms: state.alarms.slice(0, 20)
+    };
+  },
+
+  async updateSettings(body) {
+    const state = loadState();
+    state.settings = {
+      ...state.settings,
+      ...body
+    };
+    saveState(state);
+    return {
+      settings: state.settings,
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
+  },
+
+  async getAppsScript() {
+    return {
+      script: '// Sudah terpasang dan aktif di Google Spreadsheet Anda.'
+    };
+  },
+
+  async testSheets(override = {}) {
+    const state = loadState();
+    const url = override.sheets_webhook_url || state.settings.sheets_webhook_url;
+    const res = await callAppsScriptDirect(url, { action: 'ping' });
+    return {
+      ok: true,
+      spreadsheetName: res.spreadsheetName || 'Google Spreadsheet',
+      spreadsheetUrl: res.spreadsheetUrl || '',
+      message: `Terhubung ke "${res.spreadsheetName || 'Google Spreadsheet'}"`
+    };
+  },
+
+  async syncSheets() {
+    const state = loadState();
+    const datasets = buildDatasets(state);
+    try {
+      const res = await callAppsScriptDirect(state.settings.sheets_webhook_url, {
+        action: 'full_sync',
+        datasets
+      });
+      const syncedAt = nowIso();
+      state.transactions = state.transactions.map((tx) => ({ ...tx, sync_status: 'synced' }));
+      state.settings.sheets_last_sync = syncedAt;
+      state.settings.sheets_last_error = '';
+      saveState(state);
+      return {
+        ok: true,
+        syncedAt,
+        counts: {
+          Transaksi: datasets.Transaksi.length,
+          Dompet: datasets.Dompet.length,
+          Anggaran: datasets.Anggaran.length,
+          Target_Tabungan: datasets.Target_Tabungan.length
+        },
+        detail: res,
+        settings: state.settings
+      };
+    } catch (err) {
+      state.settings.sheets_last_error = err?.message || 'Sinkronisasi gagal.';
+      saveState(state);
+      throw err;
+    }
+  },
+
+  async pullSheets() {
+    const state = loadState();
+    const res = await callAppsScriptDirect(state.settings.sheets_webhook_url, { action: 'pull' });
+    const datasets = res.datasets || {};
+    const now = nowIso();
+
+    const dompetRows = Array.isArray(datasets.Dompet) ? datasets.Dompet : [];
+    const goalRows = Array.isArray(datasets.Target_Tabungan) ? datasets.Target_Tabungan : [];
+    const budgetRows = Array.isArray(datasets.Anggaran) ? datasets.Anggaran : [];
+    const txRows = Array.isArray(datasets.Transaksi) ? datasets.Transaksi : [];
+
+    if (dompetRows.length > 0 || txRows.length > 0 || goalRows.length > 0 || budgetRows.length > 0) {
+      state.accounts = dompetRows
+        .filter((r) => r[0] && r[1])
+        .map((r, i) => ({
+          id: String(r[0]),
+          name: String(r[1]),
+          provider: String(r[2] || ''),
+          type: ['bank', 'ewallet', 'cash', 'credit', 'savings'].includes(r[3]) ? r[3] : 'bank',
+          balance: Number(r[4]) || 0,
+          credit_limit: Number(r[5]) || 0,
+          color_theme: String(r[6] || 'sage'),
+          note: String(r[7] || ''),
+          sort_order: Number(r[8]) || i + 1,
+          is_demo: 0,
+          created_at: now,
+          updated_at: String(r[9] || now)
+        }));
+
+      state.goals = goalRows
+        .filter((r) => r[0] && r[1])
+        .map((r) => ({
+          id: String(r[0]),
+          name: String(r[1]),
+          icon: String(r[2] || 'shield'),
+          color: String(r[3] || 'sage'),
+          target_amount: Math.max(1, Number(r[4]) || 1),
+          saved_amount: Math.max(0, Number(r[5]) || 0),
+          deadline: String(r[6] || '').slice(0, 10),
+          priority: ['tinggi', 'sedang', 'rendah'].includes(r[7]) ? r[7] : 'sedang',
+          status: ['active', 'completed', 'archived'].includes(r[8]) ? r[8] : 'active',
+          note: String(r[9] || ''),
+          is_demo: 0,
+          created_at: now,
+          updated_at: String(r[10] || now)
+        }));
+
+      state.budgets = budgetRows
+        .filter((r) => r[0] && r[1] && r[2])
+        .map((r) => ({
+          id: String(r[0]),
+          month: String(r[1]).slice(0, 7),
+          category: String(r[2]),
+          amount_limit: Math.max(1, Number(r[3]) || 1),
+          is_demo: 0,
+          created_at: now,
+          updated_at: String(r[4] || now)
+        }));
+
+      state.transactions = txRows
+        .filter((r) => r[0] && r[6])
+        .map((r) => {
+          const occurredDate = String(r[1] || now.slice(0, 10)).slice(0, 10);
+          return {
+            id: String(r[0]),
+            type: ['expense', 'income', 'transfer', 'savings'].includes(r[3]) ? r[3] : 'expense',
+            amount: Math.max(1, Number(r[4]) || 1),
+            category: String(r[5] || 'Lainnya'),
+            account_id: String(r[6]),
+            to_account_id: r[8] ? String(r[8]) : null,
+            goal_id: r[9] ? String(r[9]) : null,
+            note: String(r[10] || ''),
+            occurred_date: occurredDate,
+            occurred_at: String(r[2] || `${occurredDate}T12:00:00.000Z`),
+            sync_status: 'synced',
+            is_demo: 0,
+            created_at: now,
+            updated_at: String(r[12] || now)
+          };
+        });
+    }
+
+    const syncedAt = nowIso();
+    state.settings.sheets_last_sync = syncedAt;
+    state.settings.sheets_last_error = '';
+    saveState(state);
+
+    return {
+      ok: true,
+      syncedAt,
+      imported: {
+        Dompet: state.accounts.length,
+        Target_Tabungan: state.goals.length,
+        Anggaran: state.budgets.length,
+        Transaksi: state.transactions.length
+      },
+      settings: state.settings
+    };
+  },
+
+  async muteAlarmToday() {
+    const state = loadState();
+    state.settings.daily_alarm_muted_date = getTodayDate();
+    saveState(state);
+    return {
+      settings: state.settings,
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
+  },
+
+  async unmuteAlarm() {
+    const state = loadState();
+    state.settings.daily_alarm_muted_date = '';
+    saveState(state);
+    return {
+      settings: state.settings,
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
+  },
+
+  async loadDemo() {
+    const state = loadState();
+    const now = nowIso();
+    const today = getTodayDate();
+    const currentMonth = getCurrentMonth();
+
+    // Remove previous demo records first
+    state.accounts = state.accounts.filter((a) => !a.is_demo);
+    state.transactions = state.transactions.filter((t) => !t.is_demo);
+    state.budgets = state.budgets.filter((b) => !b.is_demo);
+    state.goals = state.goals.filter((g) => !g.is_demo);
+
+    const accBca = newId();
+    const accSeabank = newId();
+    const accMandiri = newId();
+    const accGopay = newId();
+    const accCash = newId();
+
+    state.accounts.push(
+      { id: accBca, name: 'BCA Tahapan', provider: 'BCA', type: 'bank', balance: 18450000, credit_limit: 0, color_theme: 'bca', note: 'Rekening gaji utama', sort_order: 1, is_demo: 1, created_at: now, updated_at: now },
+      { id: accSeabank, name: 'SeaBank Tabungan', provider: 'SeaBank', type: 'savings', balance: 24600000, credit_limit: 0, color_theme: 'seabank', note: 'Dana cadangan harian', sort_order: 2, is_demo: 1, created_at: now, updated_at: now },
+      { id: accMandiri, name: 'Livin Mandiri', provider: 'Mandiri', type: 'bank', balance: 7250000, credit_limit: 0, color_theme: 'mandiri', note: 'Operasional bulanan', sort_order: 3, is_demo: 1, created_at: now, updated_at: now },
+      { id: accGopay, name: 'GoPay Dompet', provider: 'GoPay', type: 'ewallet', balance: 1480000, credit_limit: 0, color_theme: 'gopay', note: 'Transport dan jajan harian', sort_order: 4, is_demo: 1, created_at: now, updated_at: now },
+      { id: accCash, name: 'Dompet Tunai', provider: 'Tunai', type: 'cash', balance: 650000, credit_limit: 0, color_theme: 'sage', note: 'Uang tunai harian', sort_order: 5, is_demo: 1, created_at: now, updated_at: now }
+    );
+
+    const goalEmergency = newId();
+    state.goals.push(
+      { id: goalEmergency, name: 'Dana Darurat 6 Bulan', icon: 'shield', color: 'sage', target_amount: 45000000, saved_amount: 24600000, deadline: shiftDays(today, 240), priority: 'tinggi', status: 'active', note: 'Target 6x pengeluaran pokok', is_demo: 1, created_at: now, updated_at: now },
+      { id: newId(), name: 'Liburan Keluarga Jogja', icon: 'plane', color: 'sage', target_amount: 8500000, saved_amount: 3900000, deadline: shiftDays(today, 110), priority: 'sedang', status: 'active', note: 'Tiket kereta & penginapan', is_demo: 1, created_at: now, updated_at: now }
+    );
+
+    for (const [category, amount_limit] of [['Makan & Minum', 2400000], ['Transportasi', 900000], ['Tagihan & Listrik', 1800000], ['Belanja Harian', 1500000]]) {
+      state.budgets.push({ id: newId(), month: currentMonth, category, amount_limit, is_demo: 1, created_at: now, updated_at: now });
+    }
+
+    state.transactions.push(
+      { id: newId(), type: 'income', amount: 14500000, category: 'Gaji & Bonus', account_id: accBca, to_account_id: null, goal_id: null, note: 'Gaji bulanan bersih', occurred_date: shiftDays(today, -5), occurred_at: `${shiftDays(today, -5)}T09:00:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now },
+      { id: newId(), type: 'expense', amount: 950000, category: 'Tagihan & Listrik', account_id: accMandiri, to_account_id: null, goal_id: null, note: 'Token listrik & internet rumah', occurred_date: shiftDays(today, -3), occurred_at: `${shiftDays(today, -3)}T11:20:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now },
+      { id: newId(), type: 'expense', amount: 48000, category: 'Makan & Minum', account_id: accGopay, to_account_id: null, goal_id: null, note: 'Makan siang kantor', occurred_date: today, occurred_at: `${today}T12:15:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now },
+      { id: newId(), type: 'expense', amount: 37000, category: 'Transportasi', account_id: accCash, to_account_id: null, goal_id: null, note: 'Ojek & parkir', occurred_date: today, occurred_at: `${today}T08:15:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now }
+    );
+
+    state.settings.demo_mode = true;
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      ok: true,
+      settings: state.settings,
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
+  },
+
+  async clearDemo() {
+    const state = loadState();
+    state.accounts = state.accounts.filter((a) => !a.is_demo);
+    state.transactions = state.transactions.filter((t) => !t.is_demo);
+    state.budgets = state.budgets.filter((b) => !b.is_demo);
+    state.goals = state.goals.filter((g) => !g.is_demo);
+    state.settings.demo_mode = false;
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      ok: true,
+      settings: state.settings,
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
+  }
+};

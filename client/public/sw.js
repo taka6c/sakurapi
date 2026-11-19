@@ -1,5 +1,5 @@
-const CACHE_NAME = 'sakurapi-shell-v2';
-const SHELL_ASSETS = ['/manifest.webmanifest', '/icon-192.svg', '/icon-512.svg'];
+const CACHE_NAME = 'sakurapi-shell-v3';
+const SHELL_ASSETS = ['./manifest.webmanifest', './icon-192.svg', './icon-512.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -20,30 +20,21 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
 
-  if (url.pathname.startsWith('/api')) {
-    event.respondWith(
-      fetch(request).catch(() =>
-        new Response(JSON.stringify({ error: 'Koneksi offline. Perubahan membutuhkan sambungan server.' }), {
-          status: 503,
-          headers: { 'Content-Type': 'application/json' }
-        })
-      )
-    );
+  if (url.pathname.includes('/api/')) {
     return;
   }
 
-  // Always network-first for HTML document navigation so new builds appear immediately
-  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+  if (request.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html')) {
     event.respondWith(
       fetch(request)
         .then((res) => {
           if (res && res.status === 200) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put('./', copy));
           }
           return res;
         })
-        .catch(() => caches.match('/'))
+        .catch(() => caches.match('./'))
     );
     return;
   }

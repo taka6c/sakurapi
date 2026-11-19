@@ -1,3 +1,31 @@
+import { cloudApi } from './cloudStore.js';
+
+// Automatically detects whether local Node/Express backend (/api) is running, or falls back to Cloud Direct Sync (GitHub Pages + Google Spreadsheet)
+let backendMode = null; // 'server' | 'cloud'
+
+async function resolveMode() {
+  if (backendMode) return backendMode;
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
+    backendMode = 'cloud';
+    return backendMode;
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1800);
+    const res = await fetch('/api/health', { signal: controller.signal });
+    clearTimeout(timer);
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      backendMode = 'server';
+      return backendMode;
+    }
+  } catch {
+    // fallback to cloud mode
+  }
+  backendMode = 'cloud';
+  return backendMode;
+}
+
 async function request(path, options = {}) {
   const res = await fetch(path, {
     headers: {
@@ -19,45 +47,56 @@ async function request(path, options = {}) {
   return data;
 }
 
+async function call(serverFn, cloudFn) {
+  const mode = await resolveMode();
+  if (mode === 'cloud') {
+    return cloudFn();
+  }
+  return serverFn();
+}
+
 export const api = {
-  health: () => request('/api/health'),
-  getAccounts: () => request('/api/accounts'),
-  createAccount: (body) => request('/api/accounts', { method: 'POST', body: JSON.stringify(body) }),
-  updateAccount: (id, body) => request(`/api/accounts/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
-  deleteAccount: (id, force = false) => request(`/api/accounts/${id}${force ? '?force=true' : ''}`, { method: 'DELETE' }),
+  health: () => call(() => request('/api/health'), async () => ({ status: 'ok', mode: 'cloud' })),
+  getAccounts: () => call(() => request('/api/accounts'), () => cloudApi.getAccounts()),
+  createAccount: (body) => call(() => request('/api/accounts', { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.createAccount(body)),
+  updateAccount: (id, body) => call(() => request(`/api/accounts/${id}`, { method: 'PUT', body: JSON.stringify(body) }), () => cloudApi.updateAccount(id, body)),
+  deleteAccount: (id, force = false) => call(() => request(`/api/accounts/${id}${force ? '?force=true' : ''}`, { method: 'DELETE' }), () => cloudApi.deleteAccount(id)),
 
-  getTransactions: (params = {}) => {
-    const qs = new URLSearchParams();
-    for (const [k, v] of Object.entries(params)) {
-      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
-    }
-    const query = qs.toString();
-    return request(`/api/transactions${query ? `?${query}` : ''}`);
-  },
-  createTransaction: (body) => request('/api/transactions', { method: 'POST', body: JSON.stringify(body) }),
-  updateTransaction: (id, body) => request(`/api/transactions/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
-  deleteTransaction: (id) => request(`/api/transactions/${id}`, { method: 'DELETE' }),
+  getTransactions: (params = {}) => call(
+    () => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(params)) {
+        if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+      }
+      const query = qs.toString();
+      return request(`/api/transactions${query ? `?${query}` : ''}`);
+    },
+    () => cloudApi.getTransactions(params)
+  ),
+  createTransaction: (body) => call(() => request('/api/transactions', { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.createTransaction(body)),
+  updateTransaction: (id, body) => call(() => request(`/api/transactions/${id}`, { method: 'PUT', body: JSON.stringify(body) }), () => cloudApi.updateTransaction(id, body)),
+  deleteTransaction: (id) => call(() => request(`/api/transactions/${id}`, { method: 'DELETE' }), () => cloudApi.deleteTransaction(id)),
 
-  getBudgets: (month) => request(`/api/budgets${month ? `?month=${encodeURIComponent(month)}` : ''}`),
-  saveBudget: (body) => request('/api/budgets', { method: 'POST', body: JSON.stringify(body) }),
-  deleteBudget: (id) => request(`/api/budgets/${id}`, { method: 'DELETE' }),
+  getBudgets: (month) => call(() => request(`/api/budgets${month ? `?month=${encodeURIComponent(month)}` : ''}`), () => cloudApi.getBudgets(month)),
+  saveBudget: (body) => call(() => request('/api/budgets', { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.saveBudget(body)),
+  deleteBudget: (id) => call(() => request(`/api/budgets/${id}`, { method: 'DELETE' }), () => cloudApi.deleteBudget(id)),
 
-  getGoals: (status) => request(`/api/goals${status ? `?status=${encodeURIComponent(status)}` : ''}`),
-  createGoal: (body) => request('/api/goals', { method: 'POST', body: JSON.stringify(body) }),
-  updateGoal: (id, body) => request(`/api/goals/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
-  contributeGoal: (id, body) => request(`/api/goals/${id}/contribute`, { method: 'POST', body: JSON.stringify(body) }),
-  deleteGoal: (id) => request(`/api/goals/${id}`, { method: 'DELETE' }),
+  getGoals: (status) => call(() => request(`/api/goals${status ? `?status=${encodeURIComponent(status)}` : ''}`), () => cloudApi.getGoals(status)),
+  createGoal: (body) => call(() => request('/api/goals', { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.createGoal(body)),
+  updateGoal: (id, body) => call(() => request(`/api/goals/${id}`, { method: 'PUT', body: JSON.stringify(body) }), () => cloudApi.updateGoal(id, body)),
+  contributeGoal: (id, body) => call(() => request(`/api/goals/${id}/contribute`, { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.contributeGoal(id, body)),
+  deleteGoal: (id) => call(() => request(`/api/goals/${id}`, { method: 'DELETE' }), () => cloudApi.deleteGoal(id)),
 
-  getInsights: (month) => request(`/api/insights${month ? `?month=${encodeURIComponent(month)}` : ''}`),
+  getInsights: (month) => call(() => request(`/api/insights${month ? `?month=${encodeURIComponent(month)}` : ''}`), () => cloudApi.getInsights(month)),
 
-  getSettings: () => request('/api/settings'),
-  updateSettings: (body) => request('/api/settings', { method: 'PUT', body: JSON.stringify(body) }),
-  getAppsScript: () => request('/api/settings/apps-script'),
-  testSheets: (body) => request('/api/settings/sheets/test', { method: 'POST', body: JSON.stringify(body) }),
-  syncSheets: () => request('/api/settings/sheets/sync', { method: 'POST' }),
-  pullSheets: () => request('/api/settings/sheets/pull', { method: 'POST' }),
-  muteAlarmToday: () => request('/api/settings/alarm/mute-today', { method: 'POST' }),
-  unmuteAlarm: () => request('/api/settings/alarm/unmute', { method: 'POST' }),
-  loadDemo: () => request('/api/settings/demo/load', { method: 'POST' }),
-  clearDemo: () => request('/api/settings/demo/clear', { method: 'POST' })
+  getSettings: () => call(() => request('/api/settings'), () => cloudApi.getSettings()),
+  updateSettings: (body) => call(() => request('/api/settings', { method: 'PUT', body: JSON.stringify(body) }), () => cloudApi.updateSettings(body)),
+  getAppsScript: () => call(() => request('/api/settings/apps-script'), () => cloudApi.getAppsScript()),
+  testSheets: (body) => call(() => request('/api/settings/sheets/test', { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.testSheets(body)),
+  syncSheets: () => call(() => request('/api/settings/sheets/sync', { method: 'POST' }), () => cloudApi.syncSheets()),
+  pullSheets: () => call(() => request('/api/settings/sheets/pull', { method: 'POST' }), () => cloudApi.pullSheets()),
+  muteAlarmToday: () => call(() => request('/api/settings/alarm/mute-today', { method: 'POST' }), () => cloudApi.muteAlarmToday()),
+  unmuteAlarm: () => call(() => request('/api/settings/alarm/unmute', { method: 'POST' }), () => cloudApi.unmuteAlarm()),
+  loadDemo: () => call(() => request('/api/settings/demo/load', { method: 'POST' }), () => cloudApi.loadDemo()),
+  clearDemo: () => call(() => request('/api/settings/demo/clear', { method: 'POST' }), () => cloudApi.clearDemo())
 };
