@@ -92,6 +92,11 @@ export const api = {
   contributeGoal: (id, body) => call(() => request(`/api/goals/${id}/contribute`, { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.contributeGoal(id, body)),
   deleteGoal: (id) => call(() => request(`/api/goals/${id}`, { method: 'DELETE' }), () => cloudApi.deleteGoal(id)),
 
+  getBills: () => cloudApi.getBills(),
+  createBill: (body) => cloudApi.createBill(body),
+  payBill: (id, accountId) => cloudApi.payBill(id, accountId),
+  deleteBill: (id) => cloudApi.deleteBill(id),
+
   getInsights: (paramsOrMonth) => call(
     () => {
       if (!paramsOrMonth) return request('/api/insights');

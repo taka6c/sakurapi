@@ -43,6 +43,7 @@ export default function App() {
   const [transactions, setTransactions] = useState([]);
   const [budgetData, setBudgetData] = useState(null);
   const [goalsData, setGoalsData] = useState(null);
+  const [billsData, setBillsData] = useState(null);
   const [insightsData, setInsightsData] = useState(null);
   const [settings, setSettings] = useState({});
   const [dailyBudget, setDailyBudget] = useState(null);
@@ -80,11 +81,12 @@ export default function App() {
 
   const refreshAll = useCallback(async (targetMonth = month, targetInsights = insightsFilter) => {
     try {
-      const [accRes, txRes, budRes, goalRes, insRes, setRes] = await Promise.all([
+      const [accRes, txRes, budRes, goalRes, billRes, insRes, setRes] = await Promise.all([
         api.getAccounts(),
         api.getTransactions({ limit: 300 }),
         api.getBudgets(targetMonth),
         api.getGoals(),
+        api.getBills(),
         api.getInsights(targetInsights),
         api.getSettings()
       ]);
@@ -94,6 +96,7 @@ export default function App() {
       setTransactions(txRes.transactions || []);
       setBudgetData(budRes);
       setGoalsData(goalRes);
+      setBillsData(billRes);
       setInsightsData(insRes);
       setSettings(setRes.settings || {});
       setDailyBudget(setRes.dailyBudget || txRes.dailyBudget || null);
@@ -267,6 +270,24 @@ export default function App() {
     notify('Target tabungan dihapus.', 'success');
   }
 
+  async function handleCreateBill(payload) {
+    await api.createBill(payload);
+    await refreshAll(month);
+    notify('Jadwal cicilan / tagihan ditambahkan.', 'success');
+  }
+
+  async function handlePayBill(id, accountId) {
+    await api.payBill(id, accountId);
+    await refreshAll(month);
+    notify('Pembayaran tagihan dicatat & saldo dompet diperbarui.', 'success');
+  }
+
+  async function handleDeleteBill(id) {
+    await api.deleteBill(id);
+    await refreshAll(month);
+    notify('Jadwal tagihan dihapus.', 'info');
+  }
+
   async function handleSaveSettings(payload) {
     const res = await api.updateSettings(payload);
     setSettings(res.settings || {});
@@ -360,15 +381,25 @@ export default function App() {
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16 }}
             >
-              {activeTab === 'wallet' && (
+              {activeTab !== 'settings' && (
                 <WalletPage
                   accounts={accounts}
                   accountSummary={accountSummary}
                   transactions={transactions}
                   dailyBudget={dailyBudget}
                   insights={insightsData}
+                  insightsFilter={insightsFilter}
+                  onChangeInsightsFilter={setInsightsFilter}
+                  month={month}
+                  onChangeMonth={(nextM) => {
+                    setMonth(nextM);
+                    setInsightsFilter((prev) => ({ ...prev, month: nextM, year: nextM.slice(0, 4) }));
+                  }}
+                  budgetData={budgetData}
                   goalsData={goalsData}
+                  billsData={billsData}
                   settings={settings}
+                  theme={theme}
                   hideBalances={hideBalances}
                   onToggleHide={() => setHideBalances((v) => !v)}
                   onAddAccount={(ownerName = '') => setAccountModalState({ open: true, editingAccount: null, defaultOwner: ownerName })}
@@ -377,70 +408,22 @@ export default function App() {
                   onOpenQuickLog={handleOpenQuickLog}
                   onOpenImport={() => setImportModalOpen(true)}
                   onEditTransaction={handleEditTransaction}
+                  onDeleteTransaction={handleDeleteTransaction}
+                  onAddCustomCategory={handleAddCustomCategory}
+                  onSaveBudget={handleSaveBudget}
+                  onDeleteBudget={handleDeleteBudget}
+                  onCreateGoal={handleCreateGoal}
+                  onUpdateGoal={handleUpdateGoal}
+                  onContributeGoal={handleContributeGoal}
+                  onDeleteGoal={handleDeleteGoal}
+                  onCreateBill={handleCreateBill}
+                  onPayBill={handlePayBill}
+                  onDeleteBill={handleDeleteBill}
                   onNavigate={setActiveTab}
                   onTestAlarm={() => handleTestAlarm()}
                   onMuteToday={handleMuteToday}
                   onUnmute={handleUnmute}
                   onLoadDemo={handleLoadDemo}
-                />
-              )}
-
-              {activeTab === 'budgets' && (
-                <BudgetsPage
-                  month={month}
-                  onChangeMonth={setMonth}
-                  budgetData={budgetData}
-                  settings={settings}
-                  onAddCustomCategory={handleAddCustomCategory}
-                  hideBalances={hideBalances}
-                  onSaveBudget={handleSaveBudget}
-                  onDeleteBudget={handleDeleteBudget}
-                  onTestAlarm={() => handleTestAlarm()}
-                  onMuteToday={handleMuteToday}
-                  onUnmute={handleUnmute}
-                  onOpenSettings={() => setActiveTab('settings')}
-                />
-              )}
-
-              {activeTab === 'goals' && (
-                <GoalsPage
-                  goalsData={goalsData}
-                  accounts={accounts}
-                  settings={settings}
-                  hideBalances={hideBalances}
-                  onCreateGoal={handleCreateGoal}
-                  onUpdateGoal={handleUpdateGoal}
-                  onContributeGoal={handleContributeGoal}
-                  onDeleteGoal={handleDeleteGoal}
-                />
-              )}
-
-              {activeTab === 'insights' && (
-                <InsightsPage
-                  month={insightsFilter.month}
-                  insightsFilter={insightsFilter}
-                  onChangeInsightsFilter={setInsightsFilter}
-                  onChangeMonth={(nextM) => setInsightsFilter((prev) => ({ ...prev, month: nextM, year: nextM.slice(0, 4) }))}
-                  insights={insightsData}
-                  accounts={accounts}
-                  settings={settings}
-                  hideBalances={hideBalances}
-                  theme={theme}
-                  onOpenQuickLog={handleOpenQuickLog}
-                  onLoadDemo={handleLoadDemo}
-                />
-              )}
-
-              {activeTab === 'transactions' && (
-                <TransactionsPage
-                  transactions={transactions}
-                  accounts={accounts}
-                  settings={settings}
-                  hideBalances={hideBalances}
-                  onOpenQuickLog={handleOpenQuickLog}
-                  onOpenImport={() => setImportModalOpen(true)}
-                  onEditTransaction={handleEditTransaction}
-                  onDeleteTransaction={handleDeleteTransaction}
                 />
               )}
 

@@ -1,30 +1,23 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import WalletPocket from '../components/WalletPocket.jsx';
+import BillsCard from '../components/BillsCard.jsx';
 import { EmptyState } from '../components/StateViews.jsx';
 import {
   ArrowDownIcon,
-  CategoryBadgeGlyph,
-  ChevronRightIcon,
   EyeIcon,
   EyeOffIcon,
   LedgerIcon,
   PlusIcon,
   TransferIcon
 } from '../components/Icons.jsx';
-import {
-  CircularGoalRing,
-  ExpensesDonutChart,
-  TransactionReportsBarChart
-} from '../components/ModernCharts.jsx';
+import { CircularGoalRing } from '../components/ModernCharts.jsx';
 import AnimatedNumber from '../components/AnimatedNumber.jsx';
-import { formatCompactRp, formatDateIndo, formatRp, formatTimeShort } from '../lib/formatters.js';
-
-function formatTxAccountBadge(name, owner) {
-  if (!name) return '';
-  if (!owner) return name;
-  return name.toLowerCase().includes(owner.toLowerCase()) ? name : `${name} (${owner})`;
-}
+import { formatCompactRp, formatRp } from '../lib/formatters.js';
+import InsightsPage from './InsightsPage.jsx';
+import BudgetsPage from './BudgetsPage.jsx';
+import GoalsPage from './GoalsPage.jsx';
+import TransactionsPage from './TransactionsPage.jsx';
 
 export default function WalletPage({
   accounts,
@@ -32,8 +25,15 @@ export default function WalletPage({
   transactions,
   dailyBudget,
   insights,
+  insightsFilter,
+  onChangeInsightsFilter,
+  month,
+  onChangeMonth,
+  budgetData,
   goalsData,
+  billsData,
   settings,
+  theme,
   hideBalances,
   onToggleHide,
   onAddAccount,
@@ -42,40 +42,24 @@ export default function WalletPage({
   onOpenQuickLog,
   onOpenImport,
   onEditTransaction,
+  onDeleteTransaction,
+  onAddCustomCategory,
+  onSaveBudget,
+  onDeleteBudget,
+  onCreateGoal,
+  onUpdateGoal,
+  onContributeGoal,
+  onDeleteGoal,
+  onCreateBill,
+  onPayBill,
+  onDeleteBill,
   onNavigate,
-  onTestAlarm
+  onTestAlarm,
+  onMuteToday,
+  onUnmute,
+  onLoadDemo
 }) {
   const [activeOwner, setActiveOwner] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
-
-  const filteredRecentTx = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const ownerLower = activeOwner.toLowerCase();
-    return transactions
-      .filter((tx) => {
-        if (activeOwner !== 'all') {
-          const srcMatch = (tx.account_owner || '').toLowerCase() === ownerLower;
-          const dstMatch = (tx.to_account_owner || '').toLowerCase() === ownerLower;
-          if (!srcMatch && !dstMatch) return false;
-        }
-        if (q) {
-          const hay = `${tx.category} ${tx.note} ${tx.account_name} ${tx.account_owner || ''}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .slice(0, 6);
-  }, [transactions, activeOwner, searchQuery]);
-
-  const groupedRecentTx = useMemo(() => {
-    const map = new Map();
-    for (const tx of filteredRecentTx) {
-      const key = tx.occurred_date || 'Lainnya';
-      if (!map.has(key)) map.set(key, []);
-      map.get(key).push(tx);
-    }
-    return Array.from(map.entries());
-  }, [filteredRecentTx]);
 
   const cashTotal = useMemo(
     () =>
@@ -85,21 +69,22 @@ export default function WalletPage({
     [accounts]
   );
 
-  // Real Financial Health Score (0-100) computed from real savings rate, net worth, and daily limit
   const healthScore = useMemo(() => {
     let score = 50;
     const sr = Number(insights?.savingsRate || 0);
-    if (sr >= 20) score += 25;
-    else if (sr > 0) score += 15;
-    else if (sr < 0) score -= 20;
-    if (Number(accountSummary.netWorth || 0) > 0) score += 15;
+    const dr = Number(insights?.debtRatio || 0);
+    if (sr >= 20) score += 20;
+    else if (sr > 0) score += 10;
+    else if (sr < 0) score -= 15;
+    if (dr <= 30) score += 15;
+    else if (dr > 50) score -= 20;
+    if (Number(accountSummary.netWorth || 0) > 0) score += 10;
     const dp = Number(dailyBudget?.percent || 0);
-    if (dailyBudget?.limit > 0 && dp <= 100) score += 10;
-    else if (dailyBudget?.limit > 0 && dp > 100) score -= 15;
+    if (dailyBudget?.limit > 0 && dp <= 100) score += 5;
+    else if (dailyBudget?.limit > 0 && dp > 100) score -= 10;
     return Math.min(100, Math.max(0, score));
   }, [insights, accountSummary.netWorth, dailyBudget]);
 
-  const activeGoals = (goalsData?.goals || []).filter((g) => g.status === 'active').slice(0, 2);
   const dailyPercent = Math.min(100, Math.max(0, Number(dailyBudget?.percent || 0)));
 
   return (
@@ -107,42 +92,25 @@ export default function WalletPage({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2 }}
-      className="space-y-4"
+      className="space-y-6"
     >
-      {/* Compact Header Row */}
+      {/* Compact Header + Quick Section Jump Links (All in One Single View) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display font-bold text-xl sm:text-2xl tracking-tight" style={{ color: 'var(--text-primary)' }}>
             Ringkasan Keuangan
           </h1>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            {settings?.profile_name || 'Taka & Salsa'} | Saldo, arus kas, dan mutasi harian
+            {settings?.profile_name || 'Taka & Salsa'} | Semua dompet, tagihan, analisa, anggaran, &amp; transaksi dalam satu tampilan
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-44 sm:w-56">
-            <label htmlFor="dash-search" className="sr-only">Cari transaksi</label>
-            <input
-              id="dash-search"
-              type="search"
-              placeholder="Cari transaksi..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full min-h-9 px-3 rounded-xl border text-xs"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-primary)'
-              }}
-            />
-          </div>
-
           <button
             type="button"
             onClick={onToggleHide}
             aria-label={hideBalances ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
-            className="min-w-9 min-h-9 px-2.5 rounded-xl border flex items-center justify-center"
+            className="min-w-9 min-h-9 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
@@ -150,6 +118,7 @@ export default function WalletPage({
             }}
           >
             {hideBalances ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
+            <span className="hidden sm:inline">{hideBalances ? 'Tampilkan' : 'Sembunyikan'}</span>
           </button>
 
           <button
@@ -164,7 +133,31 @@ export default function WalletPage({
         </div>
       </div>
 
-      {/* Compact 6-Card KPI Strip (Clean Matte FinanceFlow Style) */}
+      {/* Smooth Anchor Quick-Jump Strip */}
+      <nav aria-label="Lompat ke bagian" className="flex flex-wrap items-center gap-1.5">
+        {[
+          { href: '#section-dompet', label: 'Dompet & Tagihan' },
+          { href: '#section-analisa', label: 'Analisa' },
+          { href: '#section-anggaran', label: 'Anggaran' },
+          { href: '#section-target', label: 'Target Tabungan' },
+          { href: '#section-transaksi', label: 'Riwayat Transaksi' }
+        ].map((item) => (
+          <a
+            key={item.href}
+            href={item.href}
+            className="px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors hover:opacity-85"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)'
+            }}
+          >
+            {item.label}
+          </a>
+        ))}
+      </nav>
+
+      {/* Compact 6-Card KPI Strip (Including Rasio Tabungan & Rasio Hutang) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div
           className="rounded-2xl p-3.5 border"
@@ -173,6 +166,9 @@ export default function WalletPage({
           <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>TOTAL SALDO</p>
           <p className="font-display font-bold text-base sm:text-lg tabular-nums mt-1 truncate" style={{ color: 'var(--text-primary)' }}>
             <AnimatedNumber value={accountSummary.netWorth} masked={hideBalances} />
+          </p>
+          <p className="text-[10px] mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+            Cash: {formatCompactRp(cashTotal, { masked: hideBalances })}
           </p>
         </div>
 
@@ -184,6 +180,7 @@ export default function WalletPage({
           <p className="font-display font-bold text-base sm:text-lg tabular-nums mt-1 truncate" style={{ color: 'var(--income)' }}>
             <AnimatedNumber value={insights?.monthIncome || 0} masked={hideBalances} />
           </p>
+          <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>Periode aktif</p>
         </div>
 
         <div
@@ -194,6 +191,9 @@ export default function WalletPage({
           <p className="font-display font-bold text-base sm:text-lg tabular-nums mt-1 truncate" style={{ color: 'var(--danger-ink)' }}>
             <AnimatedNumber value={insights?.monthExpense || 0} masked={hideBalances} />
           </p>
+          <p className="text-[10px] mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+            {formatCompactRp(insights?.avgDailyExpense || 0, { masked: hideBalances })}/hari
+          </p>
         </div>
 
         <div
@@ -203,19 +203,26 @@ export default function WalletPage({
           <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>RASIO TABUNGAN</p>
           <p
             className="font-display font-bold text-base sm:text-lg tabular-nums mt-1"
-            style={{ color: (insights?.savingsRate || 0) >= 0 ? 'var(--income)' : 'var(--danger-ink)' }}
+            style={{ color: (insights?.savingsRate || 0) >= 20 ? 'var(--income)' : (insights?.savingsRate || 0) >= 0 ? 'var(--warning-ink)' : 'var(--danger-ink)' }}
           >
             {insights?.savingsRate || 0}%
           </p>
+          <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>Ideal &ge; 20%</p>
         </div>
 
         <div
           className="rounded-2xl p-3.5 border"
           style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
-          <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>CASH DIPEGANG</p>
-          <p className="font-display font-bold text-base sm:text-lg tabular-nums mt-1 truncate" style={{ color: 'var(--text-primary)' }}>
-            {formatCompactRp(cashTotal, { masked: hideBalances })}
+          <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>RASIO HUTANG</p>
+          <p
+            className="font-display font-bold text-base sm:text-lg tabular-nums mt-1"
+            style={{ color: (insights?.debtRatio || 0) <= 30 ? 'var(--income)' : (insights?.debtRatio || 0) <= 50 ? 'var(--warning-ink)' : 'var(--danger-ink)' }}
+          >
+            {insights?.debtRatio || 0}%
+          </p>
+          <p className="text-[10px] mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+            Beban: {formatCompactRp(insights?.totalDebt || 0, { masked: hideBalances })}
           </p>
         </div>
 
@@ -240,204 +247,9 @@ export default function WalletPage({
         </div>
       </div>
 
-      {/* Main Clean 12-Column Grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* LEFT 8 COLUMNS: Cashflow Chart + Donut + Target + Grouped Transactions */}
-        <div className="xl:col-span-8 space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Arus Kas Chart */}
-            <section
-              aria-label="Tren arus kas bulanan"
-              className="lg:col-span-7 rounded-2xl p-4 sm:p-5 border"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <h2 className="font-display font-bold text-sm sm:text-base" style={{ color: 'var(--text-primary)' }}>
-                  Arus Kas Bulanan
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('insights')}
-                  className="text-xs font-semibold"
-                  style={{ color: 'var(--sage-600)' }}
-                >
-                  Lihat Semua
-                </button>
-              </div>
-              <TransactionReportsBarChart data={insights?.cashflow6m || []} hideBalances={hideBalances} />
-            </section>
-
-            {/* Rincian Pengeluaran + Progres Target */}
-            <div className="lg:col-span-5 space-y-4">
-              <section
-                aria-label="Rincian pengeluaran"
-                className="rounded-2xl p-4 sm:p-5 border"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-              >
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <h2 className="font-display font-bold text-sm sm:text-base" style={{ color: 'var(--text-primary)' }}>
-                    Rincian Pengeluaran
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('insights')}
-                    className="text-xs font-semibold"
-                    style={{ color: 'var(--sage-600)' }}
-                  >
-                    Detail
-                  </button>
-                </div>
-                <ExpensesDonutChart
-                  categories={insights?.categoryBreakdown || []}
-                  totalExpense={insights?.monthExpense || 0}
-                  hideBalances={hideBalances}
-                />
-              </section>
-
-              <section
-                aria-label="Progres target tabungan"
-                className="rounded-2xl p-4 border space-y-2.5"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display font-bold text-sm" style={{ color: 'var(--text-primary)' }}>
-                    Progres Target
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('goals')}
-                    className="text-xs font-semibold"
-                    style={{ color: 'var(--sage-600)' }}
-                  >
-                    Lihat Semua
-                  </button>
-                </div>
-
-                {activeGoals.length === 0 ? (
-                  <p className="text-xs py-1" style={{ color: 'var(--text-secondary)' }}>
-                    Belum ada target tabungan aktif.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {activeGoals.map((g) => (
-                      <div key={g.id} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs font-semibold">
-                          <span className="truncate" style={{ color: 'var(--text-primary)' }}>{g.name}</span>
-                          <span className="tabular-nums" style={{ color: 'var(--sage-600)' }}>{g.percent}%</span>
-                        </div>
-                        <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--gauge-track)' }}>
-                          <div
-                            className="h-full rounded-full"
-                            style={{ width: `${Math.min(100, g.percent)}%`, backgroundColor: 'var(--sage-btn)' }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </div>
-          </div>
-
-          {/* Clean Grouped Transactions List (Screenshot 2 Mobile Style) */}
-          <section
-            aria-label="Transaksi terakhir"
-            className="rounded-2xl p-4 sm:p-5 border"
-            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <h2 className="font-display font-bold text-sm sm:text-base" style={{ color: 'var(--text-primary)' }}>
-                Transaksi Terakhir
-              </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('transactions')}
-                className="text-xs font-semibold flex items-center gap-1"
-                style={{ color: 'var(--sage-600)' }}
-              >
-                <span>Semua</span>
-                <ChevronRightIcon size={14} />
-              </button>
-            </div>
-
-            {groupedRecentTx.length === 0 ? (
-              <p className="text-xs py-6 text-center" style={{ color: 'var(--text-secondary)' }}>
-                Belum ada transaksi. Klik "Scan Struk / Catat" untuk mulai mencatat.
-              </p>
-            ) : (
-              <div className="space-y-3.5">
-                {groupedRecentTx.map(([dateKey, items]) => {
-                  const dayTotal = items.reduce(
-                    (sum, t) => sum + (t.type === 'expense' ? Number(t.amount || 0) : 0),
-                    0
-                  );
-                  return (
-                    <div key={dateKey} className="space-y-2">
-                      <div className="flex items-center justify-between text-xs px-1" style={{ color: 'var(--text-secondary)' }}>
-                        <span className="font-semibold">{formatDateIndo(dateKey)}</span>
-                        {dayTotal > 0 && (
-                          <span className="tabular-nums">Total {formatRp(dayTotal, { masked: hideBalances })}</span>
-                        )}
-                      </div>
-                      <div className="space-y-1.5">
-                        {items.map((tx) => {
-                          const isIncome = tx.type === 'income';
-                          const isTransfer = tx.type === 'transfer';
-                          const srcLabel = formatTxAccountBadge(tx.account_name, tx.account_owner);
-                          return (
-                            <button
-                              key={tx.id}
-                              type="button"
-                              onClick={() => onEditTransaction(tx)}
-                              className="w-full rounded-xl p-2.5 border flex items-center justify-between gap-3 text-left transition-colors hover:opacity-90"
-                              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
-                            >
-                              <div className="flex items-center gap-3 min-w-0">
-                                <span
-                                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                                  style={{
-                                    backgroundColor: isIncome ? 'var(--income-bg)' : 'var(--bg-surface)',
-                                    color: isIncome ? 'var(--income)' : 'var(--sage-600)'
-                                  }}
-                                >
-                                  <CategoryBadgeGlyph category={tx.category} type={tx.type} />
-                                </span>
-                                <div className="min-w-0">
-                                  <p className="text-xs sm:text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-                                    {tx.note || tx.category}
-                                  </p>
-                                  <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-                                    {srcLabel} | {tx.category}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="text-right shrink-0">
-                                <p
-                                  className="font-display font-bold text-xs sm:text-sm tabular-nums"
-                                  style={{ color: isIncome ? 'var(--income)' : isTransfer ? 'var(--sage-600)' : 'var(--danger-ink)' }}
-                                >
-                                  {isIncome ? '+ ' : isTransfer ? '' : '- '}
-                                  {formatRp(tx.amount, { masked: hideBalances })}
-                                </p>
-                                <p className="text-[10px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                                  {formatTimeShort(tx.occurred_at) || dateKey}
-                                </p>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        </div>
-
-        {/* RIGHT 4 COLUMNS: Wallet Cards + 4 Quick Actions + Daily Limit */}
-        <div className="xl:col-span-4 space-y-4">
+      {/* SECTION 1: Dompet Pasangan + Tenggat Cicilan & Tagihan + Batas Harian */}
+      <section id="section-dompet" className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start scroll-mt-16">
+        <div className="xl:col-span-5 space-y-3">
           {accounts.length === 0 ? (
             <EmptyState
               title="Buat Dompet Pasangan"
@@ -448,7 +260,7 @@ export default function WalletPage({
               onSecondary={() => onAddAccount('Taka')}
             />
           ) : (
-            <div className="space-y-3">
+            <>
               <WalletPocket
                 accounts={accounts}
                 summary={accountSummary}
@@ -485,11 +297,22 @@ export default function WalletPage({
                   </button>
                 ))}
               </div>
-            </div>
+            </>
           )}
+        </div>
 
-          <section
-            aria-label="Batas belanja harian"
+        <div className="xl:col-span-7 space-y-4">
+          <BillsCard
+            billsData={billsData}
+            accounts={accounts}
+            settings={settings}
+            hideBalances={hideBalances}
+            onCreateBill={onCreateBill}
+            onPayBill={onPayBill}
+            onDeleteBill={onDeleteBill}
+          />
+
+          <div
             className="rounded-2xl p-4 border space-y-2"
             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
           >
@@ -506,7 +329,6 @@ export default function WalletPage({
                 Tes Alarm
               </button>
             </div>
-
             <div className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--gauge-track)' }}>
               <div
                 className="h-full rounded-full transition-all duration-300"
@@ -516,7 +338,6 @@ export default function WalletPage({
                 }}
               />
             </div>
-
             <div className="flex items-center justify-between text-xs tabular-nums">
               <span style={{ color: 'var(--text-secondary)' }}>
                 {formatRp(dailyBudget?.spent || 0, { masked: hideBalances })} / {formatRp(dailyBudget?.limit || 0, { masked: hideBalances })}
@@ -525,9 +346,84 @@ export default function WalletPage({
                 {dailyPercent}%
               </span>
             </div>
-          </section>
+          </div>
         </div>
-      </div>
+      </section>
+
+      {/* SECTION 2: Analisa Lengkap (Per Bulan, Per Tahun, Semua Waktu) */}
+      <section id="section-analisa" className="space-y-3 pt-2 border-t scroll-mt-16" style={{ borderColor: 'var(--border-subtle)' }}>
+        <h2 className="font-display font-bold text-lg sm:text-xl" style={{ color: 'var(--text-primary)' }}>
+          Analisa &amp; Arus Dana Per Dompet
+        </h2>
+        <InsightsPage
+          month={insightsFilter?.month || month}
+          insightsFilter={insightsFilter}
+          onChangeInsightsFilter={onChangeInsightsFilter}
+          onChangeMonth={onChangeMonth}
+          insights={insights}
+          accounts={accounts}
+          settings={settings}
+          hideBalances={hideBalances}
+          theme={theme}
+          onOpenQuickLog={onOpenQuickLog}
+          onLoadDemo={onLoadDemo}
+        />
+      </section>
+
+      {/* SECTION 3: Anggaran Bulanan */}
+      <section id="section-anggaran" className="space-y-3 pt-2 border-t scroll-mt-16" style={{ borderColor: 'var(--border-subtle)' }}>
+        <h2 className="font-display font-bold text-lg sm:text-xl" style={{ color: 'var(--text-primary)' }}>
+          Anggaran Kategori Bulanan
+        </h2>
+        <BudgetsPage
+          month={month}
+          onChangeMonth={onChangeMonth}
+          budgetData={budgetData}
+          settings={settings}
+          onAddCustomCategory={onAddCustomCategory}
+          hideBalances={hideBalances}
+          onSaveBudget={onSaveBudget}
+          onDeleteBudget={onDeleteBudget}
+          onTestAlarm={onTestAlarm}
+          onMuteToday={onMuteToday}
+          onUnmute={onUnmute}
+          onOpenSettings={() => onNavigate('settings')}
+        />
+      </section>
+
+      {/* SECTION 4: Target Tabungan */}
+      <section id="section-target" className="space-y-3 pt-2 border-t scroll-mt-16" style={{ borderColor: 'var(--border-subtle)' }}>
+        <h2 className="font-display font-bold text-lg sm:text-xl" style={{ color: 'var(--text-primary)' }}>
+          Target Tabungan Bersama
+        </h2>
+        <GoalsPage
+          goalsData={goalsData}
+          accounts={accounts}
+          settings={settings}
+          hideBalances={hideBalances}
+          onCreateGoal={onCreateGoal}
+          onUpdateGoal={onUpdateGoal}
+          onContributeGoal={onContributeGoal}
+          onDeleteGoal={onDeleteGoal}
+        />
+      </section>
+
+      {/* SECTION 5: Riwayat Transaksi Lengkap */}
+      <section id="section-transaksi" className="space-y-3 pt-2 border-t scroll-mt-16" style={{ borderColor: 'var(--border-subtle)' }}>
+        <h2 className="font-display font-bold text-lg sm:text-xl" style={{ color: 'var(--text-primary)' }}>
+          Riwayat Transaksi Lengkap
+        </h2>
+        <TransactionsPage
+          transactions={transactions}
+          accounts={accounts}
+          settings={settings}
+          hideBalances={hideBalances}
+          onOpenQuickLog={onOpenQuickLog}
+          onOpenImport={onOpenImport}
+          onEditTransaction={onEditTransaction}
+          onDeleteTransaction={onDeleteTransaction}
+        />
+      </section>
     </motion.div>
   );
 }

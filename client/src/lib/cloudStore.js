@@ -55,6 +55,7 @@ function getDefaultState() {
     transactions: [],
     budgets: [],
     goals: [],
+    bills: [],
     alarms: [],
     hydratedFromSheets: false,
     settings: {
@@ -103,6 +104,7 @@ function loadState() {
       ...def,
       ...parsed,
       accounts: normalizedAccounts,
+      bills: Array.isArray(parsed.bills) ? parsed.bills : [],
       settings: {
         ...def.settings,
         ...(parsed.settings || {}),
@@ -928,6 +930,126 @@ export const cloudApi = {
     return { deletedId: id };
   },
 
+  async getBills() {
+    await ensureHydratedFromSheets();
+    const state = loadState();
+    const today = getTodayDate();
+    const accMap = new Map(state.accounts.map((a) => [a.id, a]));
+    const enriched = (state.bills || [])
+      .map((b) => {
+        const diffMs = b.due_date ? new Date(`${b.due_date}T00:00:00Z`) - new Date(`${today}T00:00:00Z`) : 0;
+        const daysLeft = b.due_date ? Math.ceil(diffMs / 86400000) : 999;
+        const acc = accMap.get(b.account_id);
+        return {
+          ...b,
+          days_left: daysLeft,
+          is_overdue: b.status !== 'paid' && daysLeft < 0,
+          is_due_soon: b.status !== 'paid' && daysLeft >= 0 && daysLeft <= 5,
+          account_name: acc ? acc.name : 'Pilih dompet',
+          account_owner: acc?.owner || ''
+        };
+      })
+      .sort((a, b) => {
+        if (a.status === 'paid' && b.status !== 'paid') return 1;
+        if (a.status !== 'paid' && b.status === 'paid') return -1;
+        return (a.due_date || '9999').localeCompare(b.due_date || '9999');
+      });
+
+    const unpaid = enriched.filter((b) => b.status !== 'paid');
+    const totalUnpaid = unpaid.reduce((s, b) => s + Number(b.amount || 0), 0);
+    return {
+      bills: enriched,
+      summary: {
+        totalUnpaid,
+        unpaidCount: unpaid.length,
+        overdueCount: unpaid.filter((b) => b.is_overdue).length,
+        dueSoonCount: unpaid.filter((b) => b.is_due_soon).length
+      }
+    };
+  },
+
+  async createBill(body) {
+    const state = loadState();
+    const now = nowIso();
+    const bill = {
+      id: newId(),
+      name: String(body.name || '').trim(),
+      amount: Math.max(1, Number(body.amount) || 1),
+      due_date: body.due_date || getTodayDate(),
+      category: body.category || 'Cicilan & Leasing',
+      account_id: body.account_id || state.accounts[0]?.id || '',
+      recurring: body.recurring || 'monthly', // 'monthly' | 'once'
+      status: 'unpaid',
+      note: String(body.note || '').trim(),
+      created_at: now,
+      updated_at: now
+    };
+    state.bills = [bill, ...(state.bills || [])];
+    saveState(state);
+    triggerCloudAutoSync();
+    return { bill };
+  },
+
+  async payBill(id, overrideAccountId) {
+    const state = loadState();
+    const idx = (state.bills || []).findIndex((b) => b.id === id);
+    if (idx === -1) throw new Error('Tagihan tidak ditemukan.');
+    const bill = state.bills[idx];
+    const payAccountId = overrideAccountId || bill.account_id || state.accounts[0]?.id;
+    if (!payAccountId) throw new Error('Pilih dompet pembayaran terlebih dahulu.');
+
+    const now = nowIso();
+    const today = getTodayDate();
+    const tx = {
+      id: newId(),
+      type: 'expense',
+      amount: Number(bill.amount) || 0,
+      category: bill.category || 'Cicilan & Leasing',
+      account_id: payAccountId,
+      to_account_id: null,
+      goal_id: null,
+      note: `Bayar ${bill.name}`,
+      occurred_at: `${today}T${now.slice(11)}`,
+      occurred_date: today,
+      sync_status: 'pending',
+      is_demo: 0,
+      created_at: now,
+      updated_at: now
+    };
+    state.transactions.unshift(tx);
+    applyTransactionBalance(state, tx, 1);
+
+    if (bill.recurring === 'monthly' && bill.due_date) {
+      const d = new Date(`${bill.due_date}T12:00:00Z`);
+      d.setUTCMonth(d.getUTCMonth() + 1);
+      state.bills[idx] = {
+        ...bill,
+        due_date: d.toISOString().slice(0, 10),
+        last_paid_date: today,
+        updated_at: now
+      };
+    } else {
+      state.bills[idx] = {
+        ...bill,
+        status: 'paid',
+        last_paid_date: today,
+        updated_at: now
+      };
+    }
+
+    saveState(state);
+    triggerCloudAutoSync();
+    return { bill: state.bills[idx], transaction: tx };
+  },
+
+  async deleteBill(id) {
+    const state = loadState();
+    state.bills = (state.bills || []).filter((b) => b.id !== id);
+    saveState(state);
+    triggerCloudAutoSync();
+    return { deletedId: id };
+  },
+
   async getInsights(paramsOrMonth = getCurrentMonth()) {
     await ensureHydratedFromSheets();
     const state = loadState();
@@ -1108,6 +1230,13 @@ export const cloudApi = {
     const savingsRate = monthIncome > 0
       ? Math.round(((monthIncome - monthExpense) / monthIncome) * 100)
       : 0;
+    const unpaidBillsTotal = (state.bills || [])
+      .filter((b) => b.status !== 'paid')
+      .reduce((s, b) => s + Number(b.amount || 0), 0);
+    const totalDebt = summary.totalLiabilities + unpaidBillsTotal;
+    const debtRatio = monthIncome > 0
+      ? Math.round((totalDebt / monthIncome) * 100)
+      : (totalDebt > 0 ? 100 : 0);
     const avgDailyExpense = activeExpenseDays.size > 0
       ? Math.round(monthExpense / activeExpenseDays.size)
       : 0;
@@ -1184,6 +1313,8 @@ export const cloudApi = {
       transferTotal,
       txCount,
       savingsRate,
+      debtRatio,
+      totalDebt,
       avgDailyExpense,
       monthNetDelta: monthIncome - monthExpense,
       assetAllocation,
