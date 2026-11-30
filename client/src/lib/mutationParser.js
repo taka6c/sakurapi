@@ -1073,13 +1073,13 @@ export function parseReceiptText(rawText = '', settings = {}) {
     }
   }
 
-  // 3. Detect total amount: prioritize lines containing TOTAL / GRAND TOTAL / BAYAR / TUNAI / QRIS
+  // 3. Detect total amount: prioritize lines containing TOTAL / GRAND TOTAL / BAYAR / TUNAI / QRIS / EDC
   const moneyPattern = /(?:Rp\.?\s*)?\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?\b|\b\d{4,9}\b/gi;
   let totalAmount = 0;
 
   const totalLinePriority = lines.filter((l) =>
-    /\b(GRAND\s*TOTAL|TOTAL\s*BAYAR|TOTAL\s*BELANJA|TOTAL|TAGIHAN|QRIS|DEBIT|TUNAI|CASH|BAYAR)\b/i.test(l) &&
-    !/\b(KEMBALI|KEMBALIAN|CHANGE|DISKON|HEMAT|PPN|PAJAK|QTY|ITEM)\b/i.test(l)
+    /\b(GRAND\s*TOTAL|TOTAL\s*BAYAR|TOTAL\s*BELANJA|TOTAL\s*INC\s*TAX|SUBTOTAL|TOTAL|TAGIHAN|QRIS|DEBIT|KREDIT|EDC|GOPAY|OVO|DANA|SHOPEEPAY|TUNAI|CASH|BAYAR)\b/i.test(l) &&
+    !/\b(KEMBALI|KEMBALIAN|CHANGE|DISKON|VOUCHER|HEMAT|PPN|PB1|PAJAK|NET\s*SALES|QTY|ITEM|TOTAL\s*ORDER|PROMO|BERLANGGANAN|HANYA)\b/i.test(l)
   );
 
   for (const line of totalLinePriority.reverse()) {
@@ -1092,9 +1092,12 @@ export function parseReceiptText(rawText = '', settings = {}) {
     }
   }
 
-  // Fallback: largest reasonable money amount on the receipt (excluding phone numbers / NPWP > 50jt)
+  // Fallback: largest reasonable money amount on the receipt (excluding phone numbers / NPWP / promo lines)
   if (totalAmount <= 0) {
-    const allAmounts = [...lines.join(' ').matchAll(/\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?\b/g)]
+    const nonPromoText = lines
+      .filter((l) => !/\b(NPWP|TELP|PROMO|BERLANGGANAN|MYFORE|HANYA|VOUCHER|PPN|PB1)\b/i.test(l))
+      .join(' ');
+    const allAmounts = [...nonPromoText.matchAll(/\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?\b/g)]
       .map((m) => parseIndonesianAmount(m[0]))
       .filter((n) => n >= 1000 && n <= 50_000_000);
     if (allAmounts.length > 0) {
