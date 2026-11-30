@@ -520,7 +520,7 @@ export default function MutationImportModal({
               <span>
                 <strong>Ikut ubah saldo dompet saat ini</strong>{' '}
                 <span className="text-xs block" style={{ color: 'var(--text-secondary)' }}>
-                  Biarkan <strong>tidak dicentang</strong> jika saldo dompet Anda di SakuRapi sudah merupakan saldo akhir hari ini (agar mutasi bulan-bulan sebelumnya hanya masuk ke riwayat Analisa &amp; Google Sheets tanpa memotong saldo hari ini dua kali).
+                  Biarkan <strong>tidak dicentang</strong> jika saldo dompet Anda di RUMY WALLET sudah merupakan saldo akhir hari ini (agar mutasi bulan-bulan sebelumnya hanya masuk ke riwayat Analisa &amp; Google Sheets tanpa memotong saldo hari ini dua kali).
                 </span>
               </span>
             </label>
@@ -936,7 +936,7 @@ export default function MutationImportModal({
               className="min-h-11 px-5 py-2.5 rounded-xl text-sm font-bold text-white transition-opacity disabled:opacity-50"
               style={{ backgroundColor: 'var(--sage-btn)' }}
             >
-              {submitting ? 'Mengimpor...' : `Impor ${selectedRows.length} Mutasi ke SakuRapi`}
+              {submitting ? 'Mengimpor...' : `Impor ${selectedRows.length} Mutasi ke RUMY WALLET`}
             </motion.button>
           </div>
         </div>

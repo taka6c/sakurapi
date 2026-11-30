@@ -107,7 +107,7 @@ export default function App() {
       setAlarms(setRes.alarms || []);
       setLoadError('');
     } catch (err) {
-      setLoadError(err?.message || 'Tidak dapat terhubung ke server SakuRapi.');
+      setLoadError(err?.message || 'Tidak dapat terhubung ke server RUMY WALLET.');
     } finally {
       setLoading(false);
     }

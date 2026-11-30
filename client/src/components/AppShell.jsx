@@ -1,5 +1,5 @@
 import {
-  SakuRapiLogo,
+  RumyWalletLogo,
   SettingsIcon,
   PlusIcon,
   BellAlarmIcon,
@@ -41,10 +41,10 @@ export default function AppShell({
             }}
             className="flex items-center gap-2.5 min-w-0 text-left"
           >
-            <SakuRapiLogo size={32} />
+            <RumyWalletLogo size={34} />
             <div className="min-w-0">
-              <p className="font-display font-bold text-base sm:text-lg leading-none" style={{ color: 'var(--text-primary)' }}>
-                SakuRapi
+              <p className="font-display font-bold text-base sm:text-lg leading-none tracking-tight" style={{ color: 'var(--text-primary)' }}>
+                RUMY WALLET
               </p>
               <p className="text-[11px] truncate mt-0.5 hidden sm:block" style={{ color: 'var(--text-secondary)' }}>
                 {settings?.profile_name || 'Taka & Salsa'}

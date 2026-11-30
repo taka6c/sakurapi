@@ -15,6 +15,7 @@ import {
 import { CircularGoalRing } from '../components/ModernCharts.jsx';
 import AnimatedNumber from '../components/AnimatedNumber.jsx';
 import { formatCompactRp, formatRp } from '../lib/formatters.js';
+import { computeFinancialHealthScore } from '../lib/smartAudit.js';
 import InsightsPage from './InsightsPage.jsx';
 import BudgetsPage from './BudgetsPage.jsx';
 import GoalsPage from './GoalsPage.jsx';
@@ -76,21 +77,19 @@ export default function WalletPage({
     [accounts]
   );
 
-  const healthScore = useMemo(() => {
-    let score = 50;
-    const sr = Number(insights?.savingsRate || 0);
-    const dr = Number(insights?.debtRatio || 0);
-    if (sr >= 20) score += 20;
-    else if (sr > 0) score += 10;
-    else if (sr < 0) score -= 15;
-    if (dr <= 30) score += 15;
-    else if (dr > 50) score -= 20;
-    if (Number(accountSummary.netWorth || 0) > 0) score += 10;
-    const dp = Number(dailyBudget?.percent || 0);
-    if (dailyBudget?.limit > 0 && dp <= 100) score += 5;
-    else if (dailyBudget?.limit > 0 && dp > 100) score -= 10;
-    return Math.min(100, Math.max(0, score));
-  }, [insights, accountSummary.netWorth, dailyBudget]);
+  const healthResult = useMemo(
+    () =>
+      computeFinancialHealthScore({
+        savingsRate: insights?.savingsRate || 0,
+        debtRatio: insights?.debtRatio || 0,
+        totalAssets: accountSummary?.totalAssets || 0,
+        monthExpense: insights?.monthExpense || 0,
+        dailyBudgetPercent: dailyBudget?.percent || 0,
+        hasData: accounts.length > 0 || transactions.length > 0
+      }),
+    [insights, accountSummary?.totalAssets, dailyBudget?.percent, accounts.length, transactions.length]
+  );
+  const healthScore = healthResult.score;
 
   const dailyPercent = Math.min(100, Math.max(0, Number(dailyBudget?.percent || 0)));
 
@@ -257,7 +256,7 @@ export default function WalletPage({
               className="text-xs font-bold mt-1"
               style={{ color: healthScore >= 70 ? 'var(--income)' : healthScore >= 45 ? 'var(--warning-ink)' : 'var(--danger-ink)' }}
             >
-              {healthScore >= 70 ? 'Sehat' : healthScore >= 45 ? 'Waspada' : 'Kritis'}
+              {healthResult.label}
             </p>
           </div>
           <CircularGoalRing

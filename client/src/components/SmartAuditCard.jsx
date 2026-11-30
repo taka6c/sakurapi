@@ -240,7 +240,36 @@ export default function SmartAuditCard({
             </div>
           </div>
 
-          {audit.leaks.groups.length === 0 && audit.leaks.overBudget.length === 0 ? (
+          {audit.leaks.anomalies?.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-bold" style={{ color: 'var(--warning-ink)' }}>
+                Anomali Pengeluaran Statistik (Z-Score &ge; 2.0 | Rata-rata {formatRp(audit.leaks.meanExpense, { masked: hideBalances })})
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {audit.leaks.anomalies.map(({ tx, zScore }) => (
+                  <div
+                    key={tx.id}
+                    className="rounded-xl px-3 py-2 border text-xs flex items-center justify-between gap-2"
+                    style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                        {tx.note || tx.category}
+                      </p>
+                      <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                        {formatDateIndo(tx.occurred_date)} | z = {zScore}
+                      </p>
+                    </div>
+                    <span className="font-display font-bold tabular-nums shrink-0" style={{ color: 'var(--danger-ink)' }}>
+                      {formatRp(tx.amount, { masked: hideBalances })}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {audit.leaks.groups.length === 0 && audit.leaks.overBudget.length === 0 && !(audit.leaks.anomalies?.length > 0) ? (
             <div className="rounded-xl p-4 text-center border" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}>
               <p className="text-xs font-bold" style={{ color: 'var(--income)' }}>
                 Tidak ditemukan kebocoran pengeluaran kecil yang berulang pada {periodLabel}.

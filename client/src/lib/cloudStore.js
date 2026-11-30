@@ -7,10 +7,9 @@ import {
   shiftMonth
 } from './formatters.js';
 import { analyzeTransactionsAudit, suggestTransferTarget } from './smartAudit.js';
-import { guessCategoryFromDescription } from './mutationParser.js';
-import { NOV_2026_MYBCA_TRANSACTIONS } from './nov2026MyBcaSeed.js';
 
 const STORAGE_KEY = 'sakurapi_cloud_db_v1';
+const CLEAN_SLATE_KEY = 'rumy_clean_slate_v1';
 const DEFAULT_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbztVpi8Nkuno8XxYD69qizp3hEInTxvMbLe_l7G8rBGYnS6cxANu2fyEueFgYXVEQa7kg/exec';
 
 const SHORT_MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -648,80 +647,33 @@ function reconcilePartnerDataInternal(state) {
   };
 }
 
-function seedNov2026MyBcaIfNeeded(state) {
-  if (state.settings.nov_2026_mybca_imported_v1) return false;
-  if (!Array.isArray(state.accounts) || state.accounts.length === 0) return false;
-
-  const bcaTaka =
-    state.accounts.find((a) => String(a.owner || '').toLowerCase() === 'taka' && /\bbca\b/i.test(`${a.provider || ''} ${a.name || ''}`)) ||
-    state.accounts.find((a) => /\bbca\b/i.test(`${a.provider || ''} ${a.name || ''}`)) ||
-    state.accounts[0];
-  if (!bcaTaka) return false;
-
-  const existingSigs = new Set(state.transactions.map(buildTxSignature));
-  const cleanedSigs = new Set(state.settings.cleaned_tx_signatures || []);
-  const now = nowIso();
-  let added = 0;
-
-  for (const item of NOV_2026_MYBCA_TRANSACTIONS) {
-    const sig = buildTxSignature(item);
-    if (existingSigs.has(sig) || cleanedSigs.has(sig)) continue;
-
-    const baseTx = {
-      id: newId(),
-      type: item.type,
-      amount: item.amount,
-      category: guessCategoryFromDescription(item.note, item.type, state.settings),
-      account_id: bcaTaka.id,
-      to_account_id: null,
-      goal_id: null,
-      note: item.note,
-      occurred_date: item.occurred_date,
-      occurred_at: `${item.occurred_date}T12:00:00+07:00`,
-      sync_status: 'pending',
-      is_demo: 0,
-      created_at: now,
-      updated_at: now
-    };
-
-    if (baseTx.type === 'expense') {
-      const target = suggestTransferTarget(baseTx, state.accounts, state.settings);
-      if (target) {
-        baseTx.type = 'transfer';
-        baseTx.category = 'Transfer Saldo';
-        baseTx.to_account_id = target.id;
-      }
-    }
-
-    state.transactions.push(baseTx);
-    applyTransactionBalance(state, baseTx, 1);
-    existingSigs.add(sig);
-    added += 1;
+function ensureCleanSlateOnce() {
+  try {
+    if (localStorage.getItem(CLEAN_SLATE_KEY) === 'done') return false;
+    const state = loadState();
+    state.accounts = [];
+    state.transactions = [];
+    state.budgets = [];
+    state.goals = [];
+    state.bills = [];
+    state.alarms = [];
+    state.hydratedFromSheets = true;
+    state.settings.demo_mode = false;
+    state.settings.cleaned_tx_signatures = [];
+    localStorage.setItem(CLEAN_SLATE_KEY, 'done');
+    saveState(state);
+    triggerCloudAutoSync();
+    return true;
+  } catch {
+    return false;
   }
-
-  state.settings.nov_2026_mybca_imported_v1 = true;
-  if (added > 0) {
-    reconcilePartnerDataInternal(state);
-  }
-  return added > 0;
 }
 
 export const cloudApi = {
   async getAccounts() {
+    ensureCleanSlateOnce();
     await ensureHydratedFromSheets();
     const state = loadState();
-    let dirty = false;
-    if (seedNov2026MyBcaIfNeeded(state)) {
-      dirty = true;
-    }
-    if (!state.settings.partner_reconciled_v4 && (state.accounts.length > 0 || state.transactions.length > 0)) {
-      reconcilePartnerDataInternal(state);
-      dirty = true;
-    }
-    if (dirty) {
-      saveState(state);
-      triggerCloudAutoSync();
-    }
     const sorted = [...state.accounts].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
     return {
       accounts: sorted,

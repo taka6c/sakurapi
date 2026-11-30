@@ -58,7 +58,7 @@ export default function TransactionsPage({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'sakurapi-transaksi.csv';
+    a.download = 'rumy-wallet-transaksi.csv';
     a.click();
     URL.revokeObjectURL(url);
   }

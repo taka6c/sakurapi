@@ -1,15 +1,31 @@
-export function SakuRapiLogo({ size = 32, className = '' }) {
+export function RumyWalletLogo({ size = 32, className = '' }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" fill="none" className={className} aria-hidden="true">
-      <rect x="2" y="2" width="36" height="36" rx="11" fill="var(--sage-btn, #3D634B)" />
-      <rect x="8" y="10" width="24" height="7" rx="3" fill="#89BF9B" />
-      <rect x="7" y="14" width="26" height="17" rx="5" fill="#F4F8F5" />
-      <path d="M14.5 14C15.5 17 17.5 18.5 20 18.5C22.5 18.5 24.5 17 25.5 14" stroke="#3D634B" strokeWidth="1.8" strokeLinecap="round" />
-      <rect x="23" y="20.5" width="8.5" height="5" rx="2.5" fill="#3D634B" />
-      <circle cx="25.8" cy="23" r="1.1" fill="#F4F8F5" />
+      <rect x="2" y="2" width="36" height="36" rx="11" fill="#0F172A" stroke="#F59E0B" strokeWidth="1.5" />
+      {/* Left Blackjack Card: Ace of Spades */}
+      <g transform="rotate(-12 16 16)">
+        <rect x="9" y="6" width="12" height="16" rx="2" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="0.9" />
+        <text x="11" y="12.2" fill="#0F172A" fontSize="5.2" fontWeight="800" fontFamily="sans-serif">A</text>
+        <path d="M15 11.5C15 11.5 12.6 13.7 12.6 15.1C12.6 16 13.3 16.6 14.1 16.6C14.5 16.6 14.8 16.4 15 16.1C15.2 16.4 15.5 16.6 15.9 16.6C16.7 16.6 17.4 16 17.4 15.1C17.4 13.7 15 11.5 15 11.5Z" fill="#0F172A" />
+        <path d="M14.3 16.2L13.7 17.7H16.3L15.7 16.2H14.3Z" fill="#0F172A" />
+      </g>
+      {/* Right Blackjack Card: Jack / 21 */}
+      <g transform="rotate(10 24 16)">
+        <rect x="19" y="6" width="12" height="16" rx="2" fill="#FFFBEB" stroke="#F59E0B" strokeWidth="1" />
+        <text x="20.8" y="12.2" fill="#B91C1C" fontSize="5.2" fontWeight="800" fontFamily="sans-serif">J</text>
+        <path d="M25 12.5L26.8 14.8L25 17.1L23.2 14.8L25 12.5Z" fill="#B91C1C" />
+      </g>
+      {/* Wallet Body */}
+      <rect x="6" y="17" width="28" height="16.5" rx="4.2" fill="#1E293B" stroke="#10B981" strokeWidth="1.4" />
+      <path d="M7.5 19.5H32.5" stroke="#334155" strokeWidth="1" strokeDasharray="2 1.8" />
+      {/* Wallet Clasp */}
+      <rect x="24" y="22.5" width="10.5" height="5.5" rx="2.75" fill="#10B981" stroke="#064E3B" strokeWidth="1" />
+      <circle cx="27" cy="25.25" r="1.35" fill="#FFFBEB" />
     </svg>
   );
 }
+
+export const SakuRapiLogo = RumyWalletLogo;
 
 export function WalletIcon({ size = 20, className = '' }) {
   return (

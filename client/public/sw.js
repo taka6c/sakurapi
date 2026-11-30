@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sakurapi-shell-v3';
+const CACHE_NAME = 'rumy-wallet-shell-v1';
 const SHELL_ASSETS = ['./manifest.webmanifest', './icon-192.svg', './icon-512.svg'];
 
 self.addEventListener('install', (event) => {

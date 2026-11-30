@@ -224,12 +224,36 @@ export function analyzeTransactionsAudit({
   const totalSuspectedTransferAmount = suspectedTransfers.reduce((s, item) => s + Number(item.tx.amount || 0), 0);
   const totalRecordedTransferAmount = recordedTransfers.reduce((s, t) => s + Number(t.amount || 0), 0);
 
+  // Z-Score statistical spending anomaly detection (mean + standard deviation)
+  const expAmounts = expenses.map((t) => Number(t.amount || 0)).filter((n) => n > 0);
+  const meanExpense = expAmounts.length > 0
+    ? expAmounts.reduce((s, v) => s + v, 0) / expAmounts.length
+    : 0;
+  const variance = expAmounts.length > 1
+    ? expAmounts.reduce((s, v) => s + (v - meanExpense) ** 2, 0) / expAmounts.length
+    : 0;
+  const stdDevExpense = Math.sqrt(variance);
+  const anomalies = expAmounts.length >= 3 && stdDevExpense > 0
+    ? expenses
+        .map((tx) => {
+          const amt = Number(tx.amount || 0);
+          const zScore = (amt - meanExpense) / stdDevExpense;
+          return { tx, zScore: Math.round(zScore * 100) / 100 };
+        })
+        .filter((item) => item.zScore >= 2.0)
+        .sort((a, b) => b.zScore - a.zScore)
+        .slice(0, 5)
+    : [];
+
   return {
     totalScopedCount: scoped.length,
     totalExpense,
     leaks: {
       groups: leakGroups,
       overBudget: overBudgetLeaks,
+      anomalies,
+      meanExpense: Math.round(meanExpense),
+      stdDevExpense: Math.round(stdDevExpense),
       totalLeakAmount,
       leakPercent: totalExpense > 0 ? Math.round((totalLeakAmount / totalExpense) * 100) : 0
     },
@@ -362,5 +386,81 @@ export function analyzeWalletDiscrepancy(account, transactions = [], actualBalan
     uncategorizedExpenseAmount,
     monthlyBreakdown,
     suspectMonths
+  };
+}
+
+/**
+ * Skor Kesehatan Finansial Multi-Faktor (0-100):
+ * - 30% Rasio Tabungan (target >= 20%)
+ * - 25% Rasio Hutang / DTI (target <= 30%, kritis >= 50%)
+ * - 25% Runway Likuiditas (aset likuid / pengeluaran bulanan, target 6 bulan)
+ * - 20% Disiplin Anggaran Harian
+ */
+export function computeFinancialHealthScore({
+  savingsRate = 0,
+  debtRatio = 0,
+  totalAssets = 0,
+  monthExpense = 0,
+  dailyBudgetPercent = 0,
+  hasData = false
+} = {}) {
+  if (!hasData) {
+    return { score: 100, label: 'Siap' };
+  }
+
+  const srScore = Math.min(100, Math.max(0, (Number(savingsRate || 0) / 20) * 100));
+  const dtiScore = Math.min(100, Math.max(0, 100 - (Number(debtRatio || 0) / 50) * 100));
+  const monthlyBurn = Math.max(1, Number(monthExpense || 0));
+  const runwayMonths = Number(totalAssets || 0) > 0
+    ? Number(totalAssets) / monthlyBurn
+    : 0;
+  const runwayScore = monthExpense > 0
+    ? Math.min(100, Math.max(0, (runwayMonths / 6) * 100))
+    : (totalAssets > 0 ? 100 : 50);
+  const dp = Math.max(0, Number(dailyBudgetPercent || 0));
+  const disciplineScore = Math.min(100, Math.max(0, 100 - Math.max(0, dp - 100)));
+
+  const weighted = Math.round(
+    srScore * 0.3 +
+    dtiScore * 0.25 +
+    runwayScore * 0.25 +
+    disciplineScore * 0.2
+  );
+  const score = Math.min(100, Math.max(0, weighted));
+  const label = score >= 70 ? 'Sehat' : score >= 45 ? 'Waspada' : 'Kritis';
+  return { score, label };
+}
+
+/**
+ * Proyeksi Arus Kas & Burn Rate Akhir Bulan
+ */
+export function computeCashflowForecast({
+  month = '',
+  monthExpense = 0,
+  totalAssets = 0,
+  unpaidBills = 0
+} = {}) {
+  const now = new Date();
+  const y = Number((month || '').slice(0, 4)) || now.getFullYear();
+  const m = Number((month || '').slice(5, 7)) || (now.getMonth() + 1);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const isCurrentMonth = y === now.getFullYear() && m === (now.getMonth() + 1);
+  const elapsedDays = isCurrentMonth ? Math.max(1, now.getDate()) : daysInMonth;
+  const remainingDays = isCurrentMonth ? Math.max(1, daysInMonth - now.getDate() + 1) : 1;
+
+  const exp = Math.max(0, Number(monthExpense || 0));
+  const assets = Math.max(0, Number(totalAssets || 0));
+  const bills = Math.max(0, Number(unpaidBills || 0));
+
+  const dailyBurnRate = Math.round(exp / elapsedDays);
+  const projectedMonthExpense = Math.round(dailyBurnRate * daysInMonth);
+  const runwayDays = dailyBurnRate > 0 ? Math.floor(assets / dailyBurnRate) : 0;
+  const safeDailySpend = Math.round(Math.max(0, assets - bills) / remainingDays);
+
+  return {
+    dailyBurnRate,
+    projectedMonthExpense,
+    runwayDays,
+    safeDailySpend
   };
 }

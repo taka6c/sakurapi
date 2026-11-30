@@ -1,6 +1,6 @@
 {
-  "name": "SakuRapi: Asisten Keuangan Pribadi",
-  "short_name": "SakuRapi",
+  "name": "RUMY WALLET: Asisten Keuangan Pribadi",
+  "short_name": "RUMY WALLET",
   "description": "Catat pengeluaran, anggaran harian dengan alarm batas maksimal, target tabungan, analisa dashboard, dan sinkronisasi Google Spreadsheet.",
   "start_url": "./",
   "scope": "./",
