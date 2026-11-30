@@ -157,6 +157,64 @@ router.post('/', (req, res, next) => {
   }
 });
 
+router.post('/batch', (req, res, next) => {
+  try {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const updateAccountBalance = Boolean(req.body?.updateAccountBalance);
+    if (items.length === 0) {
+      return res.status(400).json({ error: 'Tidak ada baris mutasi yang dipilih untuk diimpor.' });
+    }
+
+    const now = nowIso();
+    const today = getTodayDateString();
+    const insertStmt = db.prepare(`
+      INSERT INTO transactions (
+        id, type, amount, category, account_id, to_account_id, goal_id,
+        note, occurred_at, occurred_date, sync_status, is_demo, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)
+    `);
+
+    let importedCount = 0;
+    withTransaction(() => {
+      for (const raw of items) {
+        const parsed = transactionSchema.parse(raw);
+        const occurredDate = parsed.occurred_date || today;
+        const tx = {
+          id: newId(),
+          type: parsed.type,
+          amount: parsed.amount,
+          category: parsed.category,
+          account_id: parsed.account_id,
+          to_account_id: parsed.type === 'transfer' ? parsed.to_account_id : null,
+          goal_id: parsed.type === 'savings' ? parsed.goal_id : null,
+          note: parsed.note || '',
+          occurred_at: `${occurredDate}T12:00:00.000Z`,
+          occurred_date: occurredDate,
+          created_at: now,
+          updated_at: now
+        };
+        insertStmt.run(
+          tx.id, tx.type, tx.amount, tx.category, tx.account_id, tx.to_account_id,
+          tx.goal_id, tx.note, tx.occurred_at, tx.occurred_date, tx.created_at, tx.updated_at
+        );
+        if (updateAccountBalance) {
+          applyTransactionBalance(tx, 1);
+        }
+        importedCount += 1;
+      }
+    });
+
+    triggerAutoSync();
+    res.status(201).json({
+      ok: true,
+      importedCount,
+      dailyBudget: getDailyBudgetStatus(today)
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.put('/:id', (req, res, next) => {
   try {
     const existing = db.prepare('SELECT * FROM transactions WHERE id = ?').get(req.params.id);

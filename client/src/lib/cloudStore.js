@@ -484,6 +484,54 @@ export const cloudApi = {
     };
   },
 
+  async importTransactionsBatch({ items = [], updateAccountBalance = false } = {}) {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error('Tidak ada baris mutasi yang dipilih untuk diimpor.');
+    }
+    const state = loadState();
+    const now = nowIso();
+    const today = getTodayDate();
+    let importedCount = 0;
+
+    for (const item of items) {
+      const amt = Number(item.amount) || 0;
+      if (amt <= 0 || !item.account_id) continue;
+      if (item.type === 'transfer' && (!item.to_account_id || item.to_account_id === item.account_id)) {
+        continue;
+      }
+      const occurredDate = item.occurred_date || today;
+      const tx = {
+        id: newId(),
+        type: ['expense', 'income', 'transfer', 'savings'].includes(item.type) ? item.type : 'expense',
+        amount: amt,
+        category: item.category || 'Lainnya',
+        account_id: item.account_id,
+        to_account_id: item.type === 'transfer' ? item.to_account_id : null,
+        goal_id: null,
+        note: String(item.note || '').trim(),
+        occurred_at: `${occurredDate}T12:00:00.000Z`,
+        occurred_date: occurredDate,
+        sync_status: 'pending',
+        is_demo: 0,
+        created_at: now,
+        updated_at: now
+      };
+      state.transactions.push(tx);
+      if (updateAccountBalance) {
+        applyTransactionBalance(state, tx, 1);
+      }
+      importedCount += 1;
+    }
+
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      ok: true,
+      importedCount,
+      dailyBudget: computeDailyBudgetStatus(state, today)
+    };
+  },
+
   async updateTransaction(id, body) {
     const state = loadState();
     const idx = state.transactions.findIndex((t) => t.id === id);

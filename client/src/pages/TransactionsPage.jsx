@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { formatDateIndo, formatRp, formatTimeShort } from '../lib/formatters.js';
-import { CategoryBadgeGlyph, DownloadIcon, EditIcon, PlusIcon, TrashIcon } from '../components/Icons.jsx';
+import { CategoryBadgeGlyph, DownloadIcon, EditIcon, LedgerIcon, PlusIcon, TrashIcon } from '../components/Icons.jsx';
 import { EmptyState } from '../components/StateViews.jsx';
 
 export default function TransactionsPage({
@@ -8,12 +8,43 @@ export default function TransactionsPage({
   accounts = [],
   hideBalances,
   onOpenQuickLog,
+  onOpenImport,
   onEditTransaction,
   onDeleteTransaction
 }) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [accountFilter, setAccountFilter] = useState('all');
+
+  function handleDownloadCsv() {
+    const header = ['Tanggal', 'Waktu', 'Tipe', 'Kategori', 'Nominal (Rp)', 'Dompet', 'Dompet Tujuan', 'Target Tabungan', 'Catatan', 'Status Sync'];
+    const escapeCell = (v) => {
+      const s = String(v ?? '');
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [header.map(escapeCell).join(',')];
+    for (const tx of transactions) {
+      lines.push([
+        tx.occurred_date,
+        tx.occurred_at,
+        tx.type,
+        tx.category,
+        Number(tx.amount),
+        tx.account_name || '',
+        tx.to_account_name || '',
+        tx.goal_name || '',
+        tx.note || '',
+        tx.sync_status
+      ].map(escapeCell).join(','));
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'sakurapi-transaksi.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -57,9 +88,22 @@ export default function TransactionsPage({
               <PlusIcon size={16} />
               <span>Catat Baru</span>
             </button>
-            <a
-              href="/api/settings/export/csv"
-              download="sakurapi-transaksi.csv"
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="min-h-11 px-4 py-2 rounded-xl text-sm font-bold border inline-flex items-center gap-2"
+              style={{
+                backgroundColor: 'var(--sage-soft)',
+                borderColor: 'var(--sage-600)',
+                color: 'var(--text-primary)'
+              }}
+            >
+              <LedgerIcon size={16} />
+              <span>Impor Mutasi (Foto / PDF / CSV)</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadCsv}
               className="min-h-11 px-4 py-2 rounded-xl text-sm font-semibold border inline-flex items-center gap-2"
               style={{
                 backgroundColor: 'var(--bg-subtle)',
@@ -69,7 +113,7 @@ export default function TransactionsPage({
             >
               <DownloadIcon size={16} />
               <span>Unduh CSV</span>
-            </a>
+            </button>
           </div>
 
           <span className="text-xs font-semibold tabular-nums" style={{ color: 'var(--text-secondary)' }}>

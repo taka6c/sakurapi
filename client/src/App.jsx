@@ -14,6 +14,7 @@ import { ErrorState, LoadingState } from './components/StateViews.jsx';
 import QuickLogModal from './components/QuickLogModal.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import DailyAlarmModal from './components/DailyAlarmModal.jsx';
+import MutationImportModal from './components/MutationImportModal.jsx';
 import WalletPage from './pages/WalletPage.jsx';
 import BudgetsPage from './pages/BudgetsPage.jsx';
 import GoalsPage from './pages/GoalsPage.jsx';
@@ -43,6 +44,7 @@ export default function App() {
 
   const [quickLogState, setQuickLogState] = useState({ open: false, type: 'expense', editingTx: null });
   const [accountModalState, setAccountModalState] = useState({ open: false, editingAccount: null });
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [alarmModalOpen, setAlarmModalOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState(null);
@@ -178,6 +180,12 @@ export default function App() {
     await api.deleteTransaction(id);
     await refreshAll(month);
     notify('Transaksi dihapus dan saldo dikembalikan.', 'success');
+  }
+
+  async function handleImportMutationsBatch(payload) {
+    const res = await api.importTransactionsBatch(payload);
+    await refreshAll(month);
+    notify(`${res.importedCount || 0} mutasi rekening berhasil diimpor dan disinkronkan.`, 'success');
   }
 
   async function handleSaveAccount(payload, editingId) {
@@ -348,6 +356,7 @@ export default function App() {
                   onAddAccount={() => setAccountModalState({ open: true, editingAccount: null })}
                   onEditAccount={(acc) => setAccountModalState({ open: true, editingAccount: acc })}
                   onOpenQuickLog={handleOpenQuickLog}
+                  onOpenImport={() => setImportModalOpen(true)}
                   onEditTransaction={handleEditTransaction}
                   onNavigate={setActiveTab}
                   onTestAlarm={() => handleTestAlarm()}
@@ -404,6 +413,7 @@ export default function App() {
                   accounts={accounts}
                   hideBalances={hideBalances}
                   onOpenQuickLog={handleOpenQuickLog}
+                  onOpenImport={() => setImportModalOpen(true)}
                   onEditTransaction={handleEditTransaction}
                   onDeleteTransaction={handleDeleteTransaction}
                 />
@@ -449,6 +459,15 @@ export default function App() {
         onClose={() => setAccountModalState({ open: false, editingAccount: null })}
         onSave={handleSaveAccount}
         onDelete={handleDeleteAccount}
+      />
+
+      <MutationImportModal
+        open={importModalOpen}
+        accounts={accounts}
+        existingTransactions={transactions}
+        settings={settings}
+        onClose={() => setImportModalOpen(false)}
+        onImportBatch={handleImportMutationsBatch}
       />
 
       <DailyAlarmModal

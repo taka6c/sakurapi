@@ -15,6 +15,7 @@ export default function WalletPage({
   onAddAccount,
   onEditAccount,
   onOpenQuickLog,
+  onOpenImport,
   onEditTransaction,
   onNavigate,
   onTestAlarm,
@@ -76,20 +77,34 @@ export default function WalletPage({
                     Catatan keluar, masuk, dan transfer terakhir
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('transactions')}
-                  aria-label="Lihat semua riwayat transaksi"
-                  className="min-w-11 min-h-11 px-3 rounded-xl flex items-center gap-1 text-xs font-semibold border"
-                  style={{
-                    backgroundColor: 'var(--bg-subtle)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-primary)'
-                  }}
-                >
-                  <span>Semua</span>
-                  <ChevronRightIcon size={14} />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onOpenImport}
+                    className="min-h-11 px-3 rounded-xl text-xs font-bold border"
+                    style={{
+                      backgroundColor: 'var(--sage-soft)',
+                      borderColor: 'var(--sage-600)',
+                      color: 'var(--text-primary)'
+                    }}
+                  >
+                    Impor Mutasi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('transactions')}
+                    aria-label="Lihat semua riwayat transaksi"
+                    className="min-w-11 min-h-11 px-3 rounded-xl flex items-center gap-1 text-xs font-semibold border"
+                    style={{
+                      backgroundColor: 'var(--bg-subtle)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)'
+                    }}
+                  >
+                    <span>Semua</span>
+                    <ChevronRightIcon size={14} />
+                  </button>
+                </div>
               </div>
 
               {recentTx.length === 0 ? (
