@@ -166,8 +166,15 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', sourceAccountI
       continue;
     }
 
-    // Try CSV/TSV split first if line has delimiters
-    const delim = line.includes('\t') ? '\t' : line.includes(';') ? ';' : line.split(',').length >= 3 ? ',' : null;
+    // Try CSV/TSV split first if line has real column delimiters (ignoring Indonesian decimal ",00")
+    const lineWithoutDecimalCommas = line.replace(/,\d{2}\b/g, '');
+    const delim = line.includes('\t')
+      ? '\t'
+      : line.includes(';')
+        ? ';'
+        : lineWithoutDecimalCommas.split(',').length >= 3
+          ? ','
+          : null;
     if (delim) {
       const cols = line.split(delim).map((c) => c.replace(/^"|"$/g, '').trim());
       const dateInfo = extractDateFromLine(cols.slice(0, 3).join(' '), fallbackMonth);
