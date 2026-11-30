@@ -1,4 +1,9 @@
-import { getExpenseCategories, getIncomeCategories, getTodayDate } from './formatters.js';
+import {
+  detectOwnerByPhoneInText,
+  getExpenseCategories,
+  getIncomeCategories,
+  getTodayDate
+} from './formatters.js';
 
 const MONTH_MAP = {
   jan: '01', januari: '01', january: '01',
@@ -418,7 +423,7 @@ function parseBankStatementBlocks(lines, { effectiveMonth, sourceAccountId, acco
     const initialType = isCredit ? 'income' : 'expense';
     const matchedWalletId =
       initialType === 'expense'
-        ? detectInternalWalletMatch(`${b.kind} ${cleanNote}`, sourceAccountId, accounts)
+        ? detectInternalWalletMatch(`${b.kind} ${cleanNote}`, sourceAccountId, accounts, settings)
         : null;
     const txType = matchedWalletId ? 'transfer' : initialType;
     const category = guessCategoryFromDescription(`${b.kind} ${cleanNote}`, txType, settings);
@@ -439,10 +444,10 @@ function parseBankStatementBlocks(lines, { effectiveMonth, sourceAccountId, acco
   return results;
 }
 
-function detectInternalWalletMatch(desc, sourceAccountId, accounts = []) {
+function detectInternalWalletMatch(desc, sourceAccountId, accounts = [], settings = {}) {
   const upper = String(desc || '').toUpperCase();
   const sourceAcc = accounts.find((a) => a.id === sourceAccountId);
-  const sourceOwner = String(sourceAcc?.owner || '').toUpperCase();
+  const sourceOwner = String(sourceAcc?.owner || 'Taka').toUpperCase();
   const otherAccounts = accounts.filter((a) => a.id !== sourceAccountId);
   if (otherAccounts.length === 0) return null;
 
@@ -454,7 +459,17 @@ function detectInternalWalletMatch(desc, sourceAccountId, accounts = []) {
     if (cashMatch) return cashMatch.id;
   }
 
-  // 2. Top-up / Transfer to E-Wallet or another Bank (GoPay, DANA, SeaBank, OVO, ShopeePay, Mandiri, BCA)
+  // Check if description contains an explicit phone number (e.g. 0895378113246 for Taka, 082138624952 for Salsa)
+  const phoneOwner = detectOwnerByPhoneInText(desc, settings);
+  const hasAnyPhoneNumber = /\b(?:0?8\d{8,12}|628\d{8,12})\b/.test(upper.replace(/[\s\-+]/g, ''));
+  // If there IS a phone number in the description and it belongs to NEITHER Taka NOR Salsa, it is an external expense!
+  if (hasAnyPhoneNumber && !phoneOwner) {
+    return null;
+  }
+
+  const targetOwnerUpper = (phoneOwner || sourceOwner).toUpperCase();
+
+  // 2. Top-up / Transfer to E-Wallet or another Bank (GoPay, DANA, SeaBank, OVO, ShopeePay, Mandiri)
   const providerPatterns = [
     { key: 'GOPAY', regex: /(GOPAY|70001)/ },
     { key: 'DANA', regex: /(DANA|39010)/ },
@@ -465,36 +480,31 @@ function detectInternalWalletMatch(desc, sourceAccountId, accounts = []) {
   ];
   for (const p of providerPatterns) {
     if (p.regex.test(upper) && /(TOP\s*UP|TOPUP|TRSF|TRANSFER|TF|ISI\s*SALDO|PINDAH|E-BANKING|SWITCHING|BI-FAST|70001|39010)/.test(upper)) {
-      const sameOwnerMatch = otherAccounts.find(
+      const ownerMatch = otherAccounts.find(
         (a) =>
-          String(a.owner || '').toUpperCase() === sourceOwner &&
+          String(a.owner || '').toUpperCase() === targetOwnerUpper &&
           (String(a.provider || '').toUpperCase().includes(p.key) || String(a.name || '').toUpperCase().includes(p.key))
       );
-      if (sameOwnerMatch) return sameOwnerMatch.id;
-      const anyMatch = otherAccounts.find(
-        (a) => String(a.provider || '').toUpperCase().includes(p.key) || String(a.name || '').toUpperCase().includes(p.key)
-      );
-      if (anyMatch) return anyMatch.id;
+      if (ownerMatch) return ownerMatch.id;
+      if (!phoneOwner) {
+        const anyMatch = otherAccounts.find(
+          (a) => String(a.provider || '').toUpperCase().includes(p.key) || String(a.name || '').toUpperCase().includes(p.key)
+        );
+        if (anyMatch) return anyMatch.id;
+      }
     }
   }
 
-  // 3. Direct match by account name or partner owner name (e.g. SALSABILA -> Salsa's primary bank)
-  for (const acc of otherAccounts) {
-    const nameUpper = String(acc.name || '').toUpperCase();
-    const provUpper = String(acc.provider || '').toUpperCase();
-    const ownerUpper = String(acc.owner || '').toUpperCase();
-    if (
-      (provUpper.length >= 3 && upper.includes(provUpper) && /(TOP\s*UP|TOPUP|TRSF|TRANSFER|TF|ISI SALDO|PINDAH)/.test(upper)) ||
-      (nameUpper.length >= 4 && upper.includes(nameUpper)) ||
-      (ownerUpper.length >= 3 && ownerUpper !== sourceOwner && upper.includes(ownerUpper) && /(TRSF|TRANSFER|BI-FAST|SWITCHING|E-BANKING)/.test(upper))
-    ) {
-      if (ownerUpper.length >= 3 && ownerUpper !== sourceOwner && upper.includes(ownerUpper)) {
-        const partnerBank = otherAccounts.find((a) => String(a.owner || '').toUpperCase() === ownerUpper && a.type === 'bank');
-        if (partnerBank) return partnerBank.id;
-      }
-      return acc.id;
-    }
+  // 3. Direct match ONLY for Taka or Salsa/Salsabila (any other recipient name stays an expense!)
+  const isTakaOrSalsa = /\b(TAKA|IMAM TAKA|SALSA|SALSABILA)\b/i.test(upper);
+  if (isTakaOrSalsa) {
+    const targetName = /\b(SALSA|SALSABILA)\b/i.test(upper) ? 'SALSA' : 'TAKA';
+    const partnerBank =
+      otherAccounts.find((a) => String(a.owner || '').toUpperCase() === targetName && a.type === 'bank') ||
+      otherAccounts.find((a) => String(a.owner || '').toUpperCase() === targetName);
+    if (partnerBank) return partnerBank.id;
   }
+
   return null;
 }
 
@@ -562,7 +572,7 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', fileName = '',
             !/^(DB|CR|DR|DEBIT|KREDIT|IDR|RP)$/i.test(c)
           );
           const note = cleanStatementDescription(descParts.join(' - ').replace(dateInfo.matchedText, ''));
-          const matchedWalletId = detectInternalWalletMatch(note, sourceAccountId, accounts);
+          const matchedWalletId = detectInternalWalletMatch(note, sourceAccountId, accounts, settings);
           const txType = matchedWalletId ? 'transfer' : isCredit ? 'income' : 'expense';
 
           results.push({
@@ -611,7 +621,7 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', fileName = '',
       /\+\s*(?:RP\.?\s*)?\d/.test(chosenAmount.text) ||
       (/(GAJI|PAYROLL|BUNGA|CASHBACK|TERIMA DARI)/.test(upperLine) && !/\b(DB|DEBIT|TRSF DB|TRSF E-BANKING DB)\b/.test(upperLine));
 
-    const matchedWalletId = detectInternalWalletMatch(cleanDesc, sourceAccountId, accounts);
+    const matchedWalletId = detectInternalWalletMatch(cleanDesc, sourceAccountId, accounts, settings);
     const txType = matchedWalletId ? 'transfer' : isCredit ? 'income' : 'expense';
     const fallbackDate = `${effectiveMonth}-01`;
 
@@ -782,7 +792,7 @@ Kembalikan HANYA JSON array valid.`;
       const initialType = item.type === 'income' ? 'income' : 'expense';
       const matchedWalletId =
         initialType === 'expense'
-          ? detectInternalWalletMatch(note, sourceAccountId, accounts)
+          ? detectInternalWalletMatch(note, sourceAccountId, accounts, settings)
           : null;
       const txType = matchedWalletId ? 'transfer' : initialType;
       return {

@@ -20,6 +20,7 @@ export default function WalletPocket({
   onToggleHide,
   onAddAccount,
   onEditAccount,
+  onViewWalletHistory,
   onSetupCoupleWallets
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -223,9 +224,9 @@ export default function WalletPocket({
                       <div className="flex items-center justify-between gap-3">
                         <button
                           type="button"
-                          onClick={() => (expanded ? onEditAccount(acc) : setExpanded(true))}
+                          onClick={() => (expanded ? (onViewWalletHistory ? onViewWalletHistory(acc) : onEditAccount(acc)) : setExpanded(true))}
                           className="flex-1 min-w-0 text-left flex items-center justify-between gap-3 min-h-11"
-                          aria-label={expanded ? `Ubah dompet ${acc.name}` : `Buka kartu ${acc.name}`}
+                          aria-label={expanded ? `Lihat riwayat dompet ${acc.name}` : `Buka kartu ${acc.name}`}
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">

@@ -39,6 +39,7 @@ export default function WalletPage({
   onToggleHide,
   onAddAccount,
   onEditAccount,
+  onViewWalletHistory,
   onSetupCoupleWallets,
   onOpenQuickLog,
   onOpenImport,
@@ -46,6 +47,7 @@ export default function WalletPage({
   onDeleteTransaction,
   onCleanupAudit,
   onConvertToTransfer,
+  onReconcilePartnerCash,
   onAddCustomCategory,
   onSaveBudget,
   onDeleteBudget,
@@ -289,6 +291,7 @@ export default function WalletPage({
                 onToggleHide={onToggleHide}
                 onAddAccount={onAddAccount}
                 onEditAccount={onEditAccount}
+                onViewWalletHistory={onViewWalletHistory}
                 onSetupCoupleWallets={onSetupCoupleWallets}
               />
 
@@ -373,6 +376,7 @@ export default function WalletPage({
         transactions={transactions}
         accounts={accounts}
         budgets={budgetData?.categories || []}
+        settings={settings}
         periodMode={insightsFilter?.mode || 'month'}
         month={insightsFilter?.month || month}
         year={insightsFilter?.year || month.slice(0, 4)}
@@ -380,6 +384,7 @@ export default function WalletPage({
         onDeleteTransaction={onDeleteTransaction}
         onCleanupAudit={onCleanupAudit}
         onConvertToTransfer={onConvertToTransfer}
+        onReconcilePartnerCash={onReconcilePartnerCash}
       />
 
       {/* SECTION 2: Analisa Lengkap (Per Bulan, Per Tahun, Semua Waktu) */}

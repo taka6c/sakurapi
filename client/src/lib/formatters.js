@@ -131,6 +131,33 @@ export function getIncomeCategories(settings = {}) {
 
 export const DEFAULT_WALLET_OWNERS = ['Taka', 'Salsa', 'Bersama'];
 
+export const DEFAULT_OWNER_PHONES = {
+  Taka: '0895378113246',
+  Salsa: '082138624952'
+};
+
+export function getPhoneSearchVariants(phone = '') {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 8) return [];
+  const local = digits.startsWith('62') ? digits.slice(2) : digits.startsWith('0') ? digits.slice(1) : digits;
+  return [`0${local}`, local, `62${local}`];
+}
+
+export function detectOwnerByPhoneInText(text = '', settings = {}) {
+  const cleanDigitsText = String(text || '').replace(/[\s\-+]/g, '');
+  const phones = {
+    ...DEFAULT_OWNER_PHONES,
+    ...(settings?.owner_phones || {})
+  };
+  for (const [ownerName, phone] of Object.entries(phones)) {
+    const variants = getPhoneSearchVariants(phone);
+    if (variants.some((v) => cleanDigitsText.includes(v))) {
+      return ownerName;
+    }
+  }
+  return null;
+}
+
 export function getWalletOwners(settings = {}, accounts = []) {
   const configured = Array.isArray(settings?.wallet_owners) && settings.wallet_owners.length > 0
     ? settings.wallet_owners

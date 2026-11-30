@@ -7,17 +7,20 @@ export default function SmartAuditCard({
   transactions = [],
   accounts = [],
   budgets = [],
+  settings = {},
   periodMode = 'month',
   month = '',
   year = '',
   hideBalances = false,
   onDeleteTransaction,
   onCleanupAudit,
-  onConvertToTransfer
+  onConvertToTransfer,
+  onReconcilePartnerCash
 }) {
   const [activeTab, setActiveTab] = useState('leaks');
   const [busyId, setBusyId] = useState('');
   const [cleaningAll, setCleaningAll] = useState(false);
+  const [reconciling, setReconciling] = useState(false);
 
   const audit = useMemo(
     () =>
@@ -25,11 +28,12 @@ export default function SmartAuditCard({
         transactions,
         accounts,
         budgets,
+        settings,
         periodMode,
         month,
         year
       }),
-    [transactions, accounts, budgets, periodMode, month, year]
+    [transactions, accounts, budgets, settings, periodMode, month, year]
   );
 
   const periodLabel =
@@ -66,6 +70,16 @@ export default function SmartAuditCard({
       await onCleanupAudit(opts);
     } finally {
       setCleaningAll(false);
+    }
+  }
+
+  async function handleReconcileClick() {
+    if (!onReconcilePartnerCash) return;
+    setReconciling(true);
+    try {
+      await onReconcilePartnerCash();
+    } finally {
+      setReconciling(false);
     }
   }
 
@@ -107,6 +121,21 @@ export default function SmartAuditCard({
 
         {/* 3 Compact Summary Pills + Bulk Cleanup Button */}
         <div className="flex flex-wrap items-center gap-1.5">
+          {onReconcilePartnerCash && (
+            <button
+              type="button"
+              disabled={reconciling}
+              onClick={handleReconcileClick}
+              className="min-h-9 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors disabled:opacity-60"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)'
+              }}
+            >
+              {reconciling ? 'Menyesuaikan...' : 'Rapikan Transfer & Nolkan Cash'}
+            </button>
+          )}
           {(audit.duplicates.totalCount > 0 || audit.transfers.suspected.length > 0) && onCleanupAudit && (
             <button
               type="button"

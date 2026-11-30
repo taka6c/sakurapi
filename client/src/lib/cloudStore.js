@@ -1,5 +1,12 @@
-import { DEFAULT_WALLET_OWNERS, getTodayDate, getCurrentMonth, shiftMonth } from './formatters.js';
-import { analyzeTransactionsAudit } from './smartAudit.js';
+import {
+  DEFAULT_OWNER_PHONES,
+  DEFAULT_WALLET_OWNERS,
+  detectOwnerByPhoneInText,
+  getTodayDate,
+  getCurrentMonth,
+  shiftMonth
+} from './formatters.js';
+import { analyzeTransactionsAudit, suggestTransferTarget } from './smartAudit.js';
 
 const STORAGE_KEY = 'sakurapi_cloud_db_v1';
 const DEFAULT_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbztVpi8Nkuno8XxYD69qizp3hEInTxvMbLe_l7G8rBGYnS6cxANu2fyEueFgYXVEQa7kg/exec';
@@ -64,6 +71,8 @@ function getDefaultState() {
       profile_initials: 'TS',
       profile_avatar: '',
       wallet_owners: [...DEFAULT_WALLET_OWNERS],
+      owner_phones: { ...DEFAULT_OWNER_PHONES },
+      partner_phone_reconciled_v1: false,
       daily_budget_limit: 150000,
       daily_alarm_enabled: true,
       daily_alarm_warning_80: true,
@@ -110,6 +119,10 @@ function loadState() {
         ...def.settings,
         ...(parsed.settings || {}),
         wallet_owners: owners,
+        owner_phones: {
+          ...DEFAULT_OWNER_PHONES,
+          ...(parsed.settings?.owner_phones || {})
+        },
         sheets_webhook_url: parsed.settings?.sheets_webhook_url || DEFAULT_WEBHOOK_URL,
         sheets_mode: parsed.settings?.sheets_mode || 'apps_script'
       }
@@ -379,10 +392,129 @@ async function ensureHydratedFromSheets() {
   await initialHydratePromise;
 }
 
+function reconcilePartnerDataInternal(state) {
+  const now = nowIso();
+  const today = getTodayDate();
+  let fixedTransfers = 0;
+  let revertedToExpense = 0;
+  let convertedToTransfer = 0;
+  let zeroedCashCount = 0;
+  let zeroedCashAmount = 0;
+
+  const accMap = new Map(state.accounts.map((a) => [a.id, a]));
+
+  for (let i = 0; i < state.transactions.length; i++) {
+    const tx = state.transactions[i];
+    const enrichedTx = {
+      ...tx,
+      account_name: accMap.get(tx.account_id)?.name || '',
+      account_owner: accMap.get(tx.account_id)?.owner || ''
+    };
+    const noteUpper = String(tx.note || '').toUpperCase();
+    const hasPhone = /(?:\+?62|0)8\d[\d\s-]{6,13}/.test(String(tx.note || ''));
+    const phoneOwner = detectOwnerByPhoneInText(tx.note || '', state.settings);
+
+    if (tx.type === 'transfer') {
+      const target = suggestTransferTarget({ ...enrichedTx, type: 'expense' }, state.accounts, state.settings);
+      const looksLikeExternalTransferOrTopup =
+        hasPhone ||
+        /(GOPAY|DANA|OVO|SHOPEEPAY|LINKAJA|QRIS|VIRTUAL ACCOUNT|TRSF|BI-FAST|TRANSFER|TF\b|TOP\s*UP|TOPUP|70001|39010)/.test(noteUpper);
+
+      if ((hasPhone && !phoneOwner) || (looksLikeExternalTransferOrTopup && !target)) {
+        applyTransactionBalance(state, tx, -1);
+        const nextTx = {
+          ...tx,
+          type: 'expense',
+          category: tx.category === 'Transfer Saldo' ? 'Lainnya' : tx.category,
+          to_account_id: null,
+          sync_status: 'pending',
+          updated_at: now
+        };
+        state.transactions[i] = nextTx;
+        applyTransactionBalance(state, nextTx, 1);
+        revertedToExpense += 1;
+        continue;
+      }
+
+      if (target && target.id !== tx.to_account_id) {
+        applyTransactionBalance(state, tx, -1);
+        const nextTx = {
+          ...tx,
+          to_account_id: target.id,
+          sync_status: 'pending',
+          updated_at: now
+        };
+        state.transactions[i] = nextTx;
+        applyTransactionBalance(state, nextTx, 1);
+        fixedTransfers += 1;
+      }
+    } else if (tx.type === 'expense') {
+      const target = suggestTransferTarget(enrichedTx, state.accounts, state.settings);
+      if (target) {
+        applyTransactionBalance(state, tx, -1);
+        const nextTx = {
+          ...tx,
+          type: 'transfer',
+          category: 'Transfer Saldo',
+          to_account_id: target.id,
+          sync_status: 'pending',
+          updated_at: now
+        };
+        state.transactions[i] = nextTx;
+        applyTransactionBalance(state, nextTx, 1);
+        convertedToTransfer += 1;
+      }
+    }
+  }
+
+  // Zero out all positive cash wallets because Taka & Salsa currently hold Rp 0 physical cash
+  for (const acc of state.accounts) {
+    if (acc.type === 'cash' && Number(acc.balance || 0) > 0) {
+      const amt = Math.round(Number(acc.balance));
+      const cashTx = {
+        id: newId(),
+        type: 'expense',
+        amount: amt,
+        category: 'Lainnya',
+        account_id: acc.id,
+        to_account_id: null,
+        goal_id: null,
+        note: `Pengeluaran tunai (${acc.name} habis / Rp 0)`,
+        occurred_date: today,
+        occurred_at: `${today}T12:00:00+07:00`,
+        sync_status: 'pending',
+        is_demo: acc.is_demo || 0,
+        created_at: now,
+        updated_at: now
+      };
+      state.transactions.unshift(cashTx);
+      applyTransactionBalance(state, cashTx, 1);
+      acc.balance = 0;
+      acc.updated_at = now;
+      zeroedCashCount += 1;
+      zeroedCashAmount += amt;
+    }
+  }
+
+  state.settings.partner_phone_reconciled_v1 = true;
+  return {
+    fixedTransfers,
+    revertedToExpense,
+    convertedToTransfer,
+    zeroedCashCount,
+    zeroedCashAmount
+  };
+}
+
 export const cloudApi = {
   async getAccounts() {
     await ensureHydratedFromSheets();
     const state = loadState();
+    if (!state.settings.partner_phone_reconciled_v1 && (state.accounts.length > 0 || state.transactions.length > 0)) {
+      reconcilePartnerDataInternal(state);
+      saveState(state);
+      triggerCloudAutoSync();
+    }
     const sorted = [...state.accounts].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
     return {
       accounts: sorted,
@@ -727,6 +859,7 @@ export const cloudApi = {
     const audit = analyzeTransactionsAudit({
       transactions: enriched,
       accounts: state.accounts,
+      settings: state.settings,
       periodMode: 'all'
     });
 
@@ -1719,6 +1852,19 @@ export const cloudApi = {
     triggerCloudAutoSync();
     return {
       ok: true,
+      settings: state.settings,
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
+  },
+
+  async reconcilePartnerDataAndZeroCash() {
+    const state = loadState();
+    const result = reconcilePartnerDataInternal(state);
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      ok: true,
+      ...result,
       settings: state.settings,
       dailyBudget: computeDailyBudgetStatus(state)
     };

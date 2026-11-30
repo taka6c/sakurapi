@@ -5,12 +5,14 @@
  * 3. Deteksi Transfer ke Akun Lain (transfer resmi & pengeluaran yang sebenarnya top-up/transfer ke pasangan/cash)
  */
 
+import { detectOwnerByPhoneInText } from './formatters.js';
+
 const LEAK_CATEGORIES = new Set(['Ngopi & Jajan', 'Rokok & Vape', 'Parkir & Tol', 'Hiburan']);
 
-export function suggestTransferTarget(tx, accounts = []) {
+export function suggestTransferTarget(tx, accounts = [], settings = {}) {
   const noteUpper = `${tx.note || ''} ${tx.category || ''}`.toUpperCase();
   const srcAcc = accounts.find((a) => a.id === tx.account_id);
-  const srcOwner = String(srcAcc?.owner || '').toUpperCase();
+  const srcOwner = String(srcAcc?.owner || 'Taka').toUpperCase();
 
   // 1. Tarik Tunai ATM -> Cash Tunai milik pemilik yang sama
   if (/(TARIKAN\s*ATM|TARIK\s*TUNAI|ATM\s*WITHDRAW)/i.test(noteUpper)) {
@@ -21,34 +23,45 @@ export function suggestTransferTarget(tx, accounts = []) {
     );
   }
 
-  // 2. Top Up E-Wallet / Bank lain (GoPay, DANA, SeaBank, OVO, ShopeePay, Mandiri, BCA)
-  const providers = ['GOPAY', 'DANA', 'SEABANK', 'OVO', 'SHOPEEPAY', 'MANDIRI', 'BCA'];
+  // Phone-number routing: Taka (0895378113246) vs Salsa (+62 821-3862-4952)
+  const phoneOwner = detectOwnerByPhoneInText(noteUpper, settings);
+  const hasAnyPhoneNumber = /\b(?:0?8\d{8,12}|628\d{8,12})\b/.test(noteUpper.replace(/[\s\-+]/g, ''));
+  if (hasAnyPhoneNumber && !phoneOwner) {
+    return null;
+  }
+  const targetOwnerUpper = (phoneOwner || srcOwner).toUpperCase();
+
+  // 2. Top Up E-Wallet / Bank lain (GoPay, DANA, SeaBank, OVO, ShopeePay, Mandiri)
+  const providers = ['GOPAY', 'DANA', 'SEABANK', 'OVO', 'SHOPEEPAY', 'MANDIRI'];
   for (const prov of providers) {
     const hasProv = noteUpper.includes(prov) || (prov === 'GOPAY' && noteUpper.includes('70001')) || (prov === 'DANA' && noteUpper.includes('39010'));
     if (hasProv && /(TOPUP|TOP\s*UP|TRSF|TRANSFER|ISI\s*SALDO|E-BANKING|SWITCHING|BI-FAST|70001|39010)/i.test(noteUpper)) {
-      const sameOwnerMatch = accounts.find(
+      const ownerMatch = accounts.find(
         (a) =>
           a.id !== tx.account_id &&
-          String(a.owner || '').toUpperCase() === srcOwner &&
+          String(a.owner || '').toUpperCase() === targetOwnerUpper &&
           (String(a.provider || '').toUpperCase().includes(prov) || String(a.name || '').toUpperCase().includes(prov))
       );
-      if (sameOwnerMatch) return sameOwnerMatch;
-      const anyOwnerMatch = accounts.find(
-        (a) =>
-          a.id !== tx.account_id &&
-          (String(a.provider || '').toUpperCase().includes(prov) || String(a.name || '').toUpperCase().includes(prov))
-      );
-      if (anyOwnerMatch) return anyOwnerMatch;
+      if (ownerMatch) return ownerMatch;
+      if (!phoneOwner) {
+        const anyOwnerMatch = accounts.find(
+          (a) =>
+            a.id !== tx.account_id &&
+            (String(a.provider || '').toUpperCase().includes(prov) || String(a.name || '').toUpperCase().includes(prov))
+        );
+        if (anyOwnerMatch) return anyOwnerMatch;
+      }
     }
   }
 
-  // 3. Transfer ke nama pemilik lain (misal SALSABILA -> dompet Salsa, TAKA -> dompet Taka)
-  const otherOwners = accounts.filter((a) => a.id !== tx.account_id && String(a.owner || '').toUpperCase() !== srcOwner);
-  for (const acc of otherOwners) {
-    const ownerUpper = String(acc.owner || '').toUpperCase();
-    if (ownerUpper.length >= 3 && noteUpper.includes(ownerUpper)) {
-      return otherOwners.find((a) => String(a.owner || '').toUpperCase() === ownerUpper && a.type === 'bank') || acc;
-    }
+  // 3. Hanya transfer ke nama Taka atau Salsa/Salsabila (selain itu tetap Pengeluaran!)
+  if (/\b(TAKA|IMAM TAKA|SALSA|SALSABILA)\b/i.test(noteUpper)) {
+    const targetName = /\b(SALSA|SALSABILA)\b/i.test(noteUpper) ? 'SALSA' : 'TAKA';
+    return (
+      accounts.find((a) => a.id !== tx.account_id && String(a.owner || '').toUpperCase() === targetName && a.type === 'bank') ||
+      accounts.find((a) => a.id !== tx.account_id && String(a.owner || '').toUpperCase() === targetName) ||
+      null
+    );
   }
 
   return null;
@@ -58,6 +71,7 @@ export function analyzeTransactionsAudit({
   transactions = [],
   accounts = [],
   budgets = [],
+  settings = {},
   periodMode = 'month',
   month = '',
   year = ''
@@ -188,7 +202,7 @@ export function analyzeTransactionsAudit({
   const recordedTransfers = scoped.filter((tx) => tx.type === 'transfer');
   const suspectedTransfers = [];
   for (const tx of expenses) {
-    const target = suggestTransferTarget(tx, accounts);
+    const target = suggestTransferTarget(tx, accounts, settings);
     if (target) {
       suspectedTransfers.push({
         tx,

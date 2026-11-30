@@ -15,6 +15,7 @@ import QuickLogModal from './components/QuickLogModal.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import DailyAlarmModal from './components/DailyAlarmModal.jsx';
 import MutationImportModal from './components/MutationImportModal.jsx';
+import WalletHistoryModal from './components/WalletHistoryModal.jsx';
 import WalletPage from './pages/WalletPage.jsx';
 import BudgetsPage from './pages/BudgetsPage.jsx';
 import GoalsPage from './pages/GoalsPage.jsx';
@@ -51,6 +52,7 @@ export default function App() {
 
   const [quickLogState, setQuickLogState] = useState({ open: false, type: 'expense', editingTx: null });
   const [accountModalState, setAccountModalState] = useState({ open: false, editingAccount: null, defaultOwner: '' });
+  const [historyAccount, setHistoryAccount] = useState(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [alarmModalOpen, setAlarmModalOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
@@ -194,6 +196,15 @@ export default function App() {
     await refreshAll(month);
     notify(
       `Pembersihan selesai: ${res.deletedCount || 0} duplikat/bolak-balik dihapus, ${res.convertedCount || 0} transaksi diubah jadi Transfer Akun.`,
+      'success'
+    );
+  }
+
+  async function handleReconcilePartnerCash() {
+    const res = await api.reconcilePartnerDataAndZeroCash();
+    await refreshAll(month);
+    notify(
+      `Data disesuaikan: ${res.convertedToTransfer || 0} jadi transfer, ${res.revertedToExpense || 0} non-Taka/Salsa jadi pengeluaran, ${res.fixedTransfers || 0} transfer dikoreksi, ${res.zeroedCashCount || 0} cash dinolkan.`,
       'success'
     );
   }
@@ -429,12 +440,14 @@ export default function App() {
                   onToggleHide={() => setHideBalances((v) => !v)}
                   onAddAccount={(ownerName = '') => setAccountModalState({ open: true, editingAccount: null, defaultOwner: ownerName })}
                   onEditAccount={(acc) => setAccountModalState({ open: true, editingAccount: acc, defaultOwner: acc.owner || '' })}
+                  onViewWalletHistory={(acc) => setHistoryAccount(acc)}
                   onSetupCoupleWallets={handleSetupCoupleWallets}
                   onOpenQuickLog={handleOpenQuickLog}
                   onOpenImport={() => setImportModalOpen(true)}
                   onEditTransaction={handleEditTransaction}
                   onDeleteTransaction={handleDeleteTransaction}
                   onCleanupAudit={handleCleanupAudit}
+                  onReconcilePartnerCash={handleReconcilePartnerCash}
                   onConvertToTransfer={async (tx, targetAccountId) => {
                     await handleSubmitTransaction(
                       {
@@ -520,6 +533,19 @@ export default function App() {
         settings={settings}
         onClose={() => setImportModalOpen(false)}
         onImportBatch={handleImportMutationsBatch}
+      />
+
+      <WalletHistoryModal
+        account={historyAccount}
+        accounts={accounts}
+        transactions={transactions}
+        hideBalances={hideBalances}
+        onClose={() => setHistoryAccount(null)}
+        onEditTransaction={(tx) => {
+          setHistoryAccount(null);
+          handleEditTransaction(tx);
+        }}
+        onDeleteTransaction={handleDeleteTransaction}
       />
 
       <DailyAlarmModal
