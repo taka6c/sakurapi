@@ -7,7 +7,7 @@
 
 const LEAK_CATEGORIES = new Set(['Ngopi & Jajan', 'Rokok & Vape', 'Parkir & Tol', 'Hiburan']);
 
-function suggestTransferTarget(tx, accounts = []) {
+export function suggestTransferTarget(tx, accounts = []) {
   const noteUpper = `${tx.note || ''} ${tx.category || ''}`.toUpperCase();
   const srcAcc = accounts.find((a) => a.id === tx.account_id);
   const srcOwner = String(srcAcc?.owner || '').toUpperCase();
@@ -138,17 +138,42 @@ export function analyzeTransactionsAudit({
   }
 
   // Also detect cross-wallet double count (expense on A + income on B on same date & same amount)
+  // AND same-wallet bolak-balik reversal pairs (expense + income on same wallet & same date & same amount)
   const crossDoublePairs = [];
+  const reversalPairs = [];
   const incomes = scoped.filter((t) => t.type === 'income');
+  const usedIncomeIds = new Set();
+
   for (const exp of expenses) {
     const expAmt = Math.round(Number(exp.amount || 0));
+    const sameWalletRev = incomes.find(
+      (inc) =>
+        !usedIncomeIds.has(inc.id) &&
+        inc.account_id === exp.account_id &&
+        inc.occurred_date === exp.occurred_date &&
+        Math.round(Number(inc.amount || 0)) === expAmt
+    );
+    if (sameWalletRev) {
+      usedIncomeIds.add(sameWalletRev.id);
+      reversalPairs.push({
+        id: `rev-${exp.id}-${sameWalletRev.id}`,
+        expenseTx: exp,
+        incomeTx: sameWalletRev,
+        amount: expAmt,
+        date: exp.occurred_date
+      });
+      continue;
+    }
+
     const matchInc = incomes.find(
       (inc) =>
+        !usedIncomeIds.has(inc.id) &&
         inc.account_id !== exp.account_id &&
         inc.occurred_date === exp.occurred_date &&
         Math.round(Number(inc.amount || 0)) === expAmt
     );
     if (matchInc) {
+      usedIncomeIds.add(matchInc.id);
       crossDoublePairs.push({
         id: `cross-${exp.id}-${matchInc.id}`,
         expenseTx: exp,
@@ -192,7 +217,8 @@ export function analyzeTransactionsAudit({
     duplicates: {
       exactList: duplicatePairs,
       crossWalletList: crossDoublePairs,
-      totalCount: duplicatePairs.length + crossDoublePairs.length
+      reversalList: reversalPairs,
+      totalCount: duplicatePairs.length + crossDoublePairs.length + reversalPairs.length
     },
     transfers: {
       recorded: recordedTransfers,

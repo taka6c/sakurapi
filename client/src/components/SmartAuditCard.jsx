@@ -12,10 +12,12 @@ export default function SmartAuditCard({
   year = '',
   hideBalances = false,
   onDeleteTransaction,
+  onCleanupAudit,
   onConvertToTransfer
 }) {
   const [activeTab, setActiveTab] = useState('leaks');
   const [busyId, setBusyId] = useState('');
+  const [cleaningAll, setCleaningAll] = useState(false);
 
   const audit = useMemo(
     () =>
@@ -57,6 +59,16 @@ export default function SmartAuditCard({
     }
   }
 
+  async function handleBulkCleanup(opts) {
+    if (!onCleanupAudit) return;
+    setCleaningAll(true);
+    try {
+      await onCleanupAudit(opts);
+    } finally {
+      setCleaningAll(false);
+    }
+  }
+
   const tabs = [
     {
       id: 'leaks',
@@ -93,8 +105,19 @@ export default function SmartAuditCard({
           </p>
         </div>
 
-        {/* 3 Compact Summary Pills */}
+        {/* 3 Compact Summary Pills + Bulk Cleanup Button */}
         <div className="flex flex-wrap items-center gap-1.5">
+          {(audit.duplicates.totalCount > 0 || audit.transfers.suspected.length > 0) && onCleanupAudit && (
+            <button
+              type="button"
+              disabled={cleaningAll}
+              onClick={() => handleBulkCleanup({ removeDuplicates: true, convertTransfers: true })}
+              className="min-h-9 px-3 py-1.5 rounded-xl text-xs font-bold text-white disabled:opacity-60"
+              style={{ backgroundColor: 'var(--sage-btn)' }}
+            >
+              {cleaningAll ? 'Merapikan...' : 'Rapikan Semua (Hapus Double + Ubah Transfer)'}
+            </button>
+          )}
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -210,9 +233,22 @@ export default function SmartAuditCard({
         </div>
       )}
 
-      {/* TAB 2: TERINDIKASI DOUBLE */}
+      {/* TAB 2: TERINDIKASI DOUBLE & BOLAK-BALIK */}
       {activeTab === 'duplicates' && (
         <div className="space-y-2.5">
+          {audit.duplicates.totalCount > 0 && onCleanupAudit && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={cleaningAll}
+                onClick={() => handleBulkCleanup({ removeDuplicates: true, convertTransfers: false })}
+                className="min-h-9 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white disabled:opacity-60"
+                style={{ backgroundColor: 'var(--danger)' }}
+              >
+                {cleaningAll ? 'Menghapus...' : `Hapus Semua Duplikat & Bolak-Balik (${audit.duplicates.totalCount})`}
+              </button>
+            </div>
+          )}
           {audit.duplicates.totalCount === 0 ? (
             <div className="rounded-xl p-4 text-center border" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}>
               <p className="text-xs font-bold" style={{ color: 'var(--income)' }}>
@@ -253,6 +289,53 @@ export default function SmartAuditCard({
                       style={{ backgroundColor: 'var(--danger)' }}
                     >
                       {busyId === item.duplicate.id ? 'Menghapus...' : 'Hapus Duplikat'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+              {(audit.duplicates.reversalList || []).map((rev) => (
+                <div
+                  key={rev.id}
+                  className="rounded-xl p-3 border flex flex-wrap items-center justify-between gap-2.5"
+                  style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--warning)' }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold" style={{ backgroundColor: 'var(--warning-bg)', color: 'var(--warning-ink)' }}>
+                        Bolak-Balik / Hold &amp; Refund
+                      </span>
+                      <span className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                        {rev.expenseTx.note || rev.expenseTx.category}
+                      </span>
+                    </div>
+                    <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                      Tanggal {formatDateIndo(rev.date)} | Keluar &amp; masuk nominal sama di {rev.expenseTx.account_name} (saldo impas)
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-display font-bold text-xs tabular-nums" style={{ color: 'var(--warning-ink)' }}>
+                      {formatRp(rev.amount, { masked: hideBalances })}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busyId === rev.expenseTx.id}
+                      onClick={async () => {
+                        setBusyId(rev.expenseTx.id);
+                        try {
+                          if (onDeleteTransaction) {
+                            await onDeleteTransaction(rev.expenseTx.id);
+                            await onDeleteTransaction(rev.incomeTx.id);
+                          }
+                        } finally {
+                          setBusyId('');
+                        }
+                      }}
+                      className="min-h-8 px-2.5 py-1 rounded-lg text-[11px] font-bold text-white"
+                      style={{ backgroundColor: 'var(--danger)' }}
+                    >
+                      Hapus Pasangan
                     </button>
                   </div>
                 </div>
@@ -312,10 +395,21 @@ export default function SmartAuditCard({
         <div className="space-y-3">
           {audit.transfers.suspected.length > 0 && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold" style={{ color: 'var(--sage-600)' }}>
                   Terdeteksi {audit.transfers.suspected.length} Pengeluaran yang Sebenarnya Transfer ke Akun Lain ({formatRp(audit.transfers.totalSuspectedAmount, { masked: hideBalances })})
                 </span>
+                {onCleanupAudit && (
+                  <button
+                    type="button"
+                    disabled={cleaningAll}
+                    onClick={() => handleBulkCleanup({ removeDuplicates: false, convertTransfers: true })}
+                    className="min-h-8 px-3 py-1 rounded-lg text-[11px] font-bold text-white disabled:opacity-60"
+                    style={{ backgroundColor: 'var(--sage-btn)' }}
+                  >
+                    {cleaningAll ? 'Mengubah...' : `Ubah Semua Jadi Transfer (${audit.transfers.suspected.length})`}
+                  </button>
+                )}
               </div>
 
               <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">

@@ -32,7 +32,11 @@ export default function TransactionsPage({
   function handleDownloadCsv() {
     const header = ['Tanggal', 'Waktu', 'Tipe', 'Kategori', 'Nominal (Rp)', 'Dompet', 'Dompet Tujuan', 'Target Tabungan', 'Catatan', 'Status Sync'];
     const escapeCell = (v) => {
-      const s = String(v ?? '');
+      let s = String(v ?? '');
+      // Prevent CSV formula injection (=, +, -, @, tab, CR)
+      if (/^[=+\-@\t\r]/.test(s)) {
+        s = `'${s}`;
+      }
       return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const lines = [header.map(escapeCell).join(',')];

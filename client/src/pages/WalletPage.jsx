@@ -44,6 +44,7 @@ export default function WalletPage({
   onOpenImport,
   onEditTransaction,
   onDeleteTransaction,
+  onCleanupAudit,
   onConvertToTransfer,
   onAddCustomCategory,
   onSaveBudget,
@@ -363,6 +364,7 @@ export default function WalletPage({
         year={insightsFilter?.year || month.slice(0, 4)}
         hideBalances={hideBalances}
         onDeleteTransaction={onDeleteTransaction}
+        onCleanupAudit={onCleanupAudit}
         onConvertToTransfer={onConvertToTransfer}
       />
 

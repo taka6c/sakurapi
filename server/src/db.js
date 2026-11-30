@@ -97,6 +97,21 @@ db.exec(`
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS bills (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    amount REAL NOT NULL,
+    due_date TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Cicilan & Leasing',
+    account_id TEXT NOT NULL DEFAULT '',
+    recurring TEXT NOT NULL DEFAULT 'monthly',
+    status TEXT NOT NULL DEFAULT 'unpaid',
+    last_paid_date TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 const accountColumns = db.prepare("PRAGMA table_info('accounts')").all();

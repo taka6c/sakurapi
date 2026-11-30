@@ -182,7 +182,10 @@ router.post('/demo/clear', (_req, res) => {
 });
 
 function escapeCsvCell(val) {
-  const str = String(val ?? '');
+  let str = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

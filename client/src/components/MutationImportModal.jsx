@@ -10,7 +10,6 @@ import {
   shiftMonth
 } from '../lib/formatters.js';
 import {
-  BCA_SEP_2026_STATEMENT_TEXT,
   detectPeriodMonthFromText,
   extractMutationsWithGeminiAi,
   extractTextFromImageFile,
@@ -291,6 +290,38 @@ export default function MutationImportModal({
     );
   }
 
+  function handleRemoveImportDuplicates() {
+    const seen = new Set();
+    const cleaned = [];
+    // Also remove same-day same-amount temporary hold + reversal pairs (e.g. DB INTERCHANGE + KR INTERCHANGE)
+    const skipIndices = new Set();
+    for (let i = 0; i < rows.length; i++) {
+      if (skipIndices.has(i)) continue;
+      const a = rows[i];
+      if (a.type === 'expense') {
+        const revIdx = rows.findIndex(
+          (b, j) =>
+            j !== i &&
+            !skipIndices.has(j) &&
+            b.type === 'income' &&
+            b.occurred_date === a.occurred_date &&
+            Math.round(Number(b.amount)) === Math.round(Number(a.amount)) &&
+            /TEMP|REVERSAL|INTERCHANGE|REFUND/i.test(`${a.note} ${b.note}`)
+        );
+        if (revIdx !== -1) {
+          skipIndices.add(i);
+          skipIndices.add(revIdx);
+          continue;
+        }
+      }
+      const key = `${a.occurred_date}|${a.type}|${Math.round(Number(a.amount))}|${a.account_id}`;
+      if (seen.has(key) || a.isDuplicate) continue;
+      seen.add(key);
+      cleaned.push(a);
+    }
+    setRows(cleaned);
+  }
+
   function removeRow(id) {
     setRows((prev) => prev.filter((r) => r.id !== id));
   }
@@ -491,19 +522,6 @@ export default function MutationImportModal({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setFallbackMonth('2026-09');
-                  setRawText(BCA_SEP_2026_STATEMENT_TEXT);
-                  handleParseRawText(BCA_SEP_2026_STATEMENT_TEXT);
-                }}
-                className="min-h-10 px-3.5 py-1.5 rounded-xl text-xs font-bold border"
-                style={{ backgroundColor: 'var(--sage-soft)', borderColor: 'var(--sage-600)', color: 'var(--text-primary)' }}
-              >
-                Muat Mutasi BCA Sep 2026 (113 Transaksi)
-              </button>
-
-              <button
-                type="button"
                 onClick={handleAddManualRow}
                 className="min-h-10 px-3.5 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5"
                 style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
@@ -667,9 +685,17 @@ export default function MutationImportModal({
                       className="min-h-9 px-3 py-1 rounded-xl text-xs font-bold border"
                       style={{ backgroundColor: 'var(--sage-soft)', borderColor: 'var(--sage-600)', color: 'var(--text-primary)' }}
                     >
-                      Tandai Otomatis Transfer Pasangan / TopUp / Tarik ATM
+                      Ubah Otomatis Transfer Akun
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={handleRemoveImportDuplicates}
+                    className="min-h-9 px-3 py-1 rounded-xl text-xs font-bold border"
+                    style={{ backgroundColor: 'var(--warning-bg)', borderColor: 'var(--warning)', color: 'var(--warning-ink)' }}
+                  >
+                    Hapus Duplikat &amp; Bolak-Balik
+                  </button>
                   <button
                     type="button"
                     onClick={() => setRows((prev) => prev.map((r) => ({ ...r, selected: true })))}

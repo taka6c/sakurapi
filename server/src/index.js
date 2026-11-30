@@ -12,6 +12,7 @@ import accountsRouter from './routes/accounts.js';
 import transactionsRouter from './routes/transactions.js';
 import budgetsRouter from './routes/budgets.js';
 import goalsRouter from './routes/goals.js';
+import billsRouter from './routes/bills.js';
 import insightsRouter from './routes/insights.js';
 import settingsRouter from './routes/settings.js';
 
@@ -20,8 +21,34 @@ const clientDistDir = path.resolve(__dirname, '../../client/dist');
 const PORT = Number(process.env.PORT) || 4000;
 
 const app = express();
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  next();
+});
 app.use(cors());
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '1mb' }));
+
+// Lightweight per-IP rate limiter for API routes (180 requests / minute)
+const rateMap = new Map();
+app.use('/api', (req, res, next) => {
+  const ip = req.ip || 'local';
+  const now = Date.now();
+  const entry = rateMap.get(ip) || { count: 0, resetAt: now + 60_000 };
+  if (now > entry.resetAt) {
+    entry.count = 0;
+    entry.resetAt = now + 60_000;
+  }
+  entry.count += 1;
+  rateMap.set(ip, entry);
+  if (entry.count > 180) {
+    return res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
+  }
+  next();
+});
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -37,6 +64,7 @@ app.use('/api/accounts', accountsRouter);
 app.use('/api/transactions', transactionsRouter);
 app.use('/api/budgets', budgetsRouter);
 app.use('/api/goals', goalsRouter);
+app.use('/api/bills', billsRouter);
 app.use('/api/insights', insightsRouter);
 app.use('/api/settings', settingsRouter);
 app.get('/api/alarms', (_req, res) => {

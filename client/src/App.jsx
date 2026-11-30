@@ -187,6 +187,15 @@ export default function App() {
     notify('Transaksi dihapus dan saldo dikembalikan.', 'success');
   }
 
+  async function handleCleanupAudit(opts = { removeDuplicates: true, convertTransfers: true }) {
+    const res = await api.cleanupAuditIssues(opts);
+    await refreshAll(month);
+    notify(
+      `Pembersihan selesai: ${res.deletedCount || 0} duplikat/bolak-balik dihapus, ${res.convertedCount || 0} transaksi diubah jadi Transfer Akun.`,
+      'success'
+    );
+  }
+
   async function handleImportMutationsBatch(payload) {
     const res = await api.importTransactionsBatch(payload);
     await refreshAll(month);
@@ -409,6 +418,7 @@ export default function App() {
                   onOpenImport={() => setImportModalOpen(true)}
                   onEditTransaction={handleEditTransaction}
                   onDeleteTransaction={handleDeleteTransaction}
+                  onCleanupAudit={handleCleanupAudit}
                   onConvertToTransfer={async (tx, targetAccountId) => {
                     await handleSubmitTransaction(
                       {

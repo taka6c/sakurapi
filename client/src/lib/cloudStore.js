@@ -1,4 +1,5 @@
 import { DEFAULT_WALLET_OWNERS, getTodayDate, getCurrentMonth, shiftMonth } from './formatters.js';
+import { analyzeTransactionsAudit } from './smartAudit.js';
 
 const STORAGE_KEY = 'sakurapi_cloud_db_v1';
 const DEFAULT_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbztVpi8Nkuno8XxYD69qizp3hEInTxvMbLe_l7G8rBGYnS6cxANu2fyEueFgYXVEQa7kg/exec';
@@ -710,6 +711,97 @@ export const cloudApi = {
     triggerCloudAutoSync();
     return {
       deletedId: id,
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
+  },
+
+  async cleanupAuditIssues({ removeDuplicates = true, convertTransfers = true } = {}) {
+    const state = loadState();
+    const accMap = new Map(state.accounts.map((a) => [a.id, a]));
+    const enriched = state.transactions.map((t) => ({
+      ...t,
+      account_name: accMap.get(t.account_id)?.name || '',
+      account_owner: accMap.get(t.account_id)?.owner || ''
+    }));
+
+    const audit = analyzeTransactionsAudit({
+      transactions: enriched,
+      accounts: state.accounts,
+      periodMode: 'all'
+    });
+
+    const idsToDelete = new Set();
+    let deletedCount = 0;
+    let convertedCount = 0;
+    const now = nowIso();
+
+    if (removeDuplicates) {
+      for (const item of audit.duplicates.exactList) {
+        idsToDelete.add(item.duplicate.id);
+      }
+      for (const rev of audit.duplicates.reversalList) {
+        idsToDelete.add(rev.expenseTx.id);
+        idsToDelete.add(rev.incomeTx.id);
+      }
+      for (const cross of audit.duplicates.crossWalletList) {
+        // Convert expenseTx to transfer -> incomeTx.account_id, and remove duplicate incomeTx
+        const idx = state.transactions.findIndex((t) => t.id === cross.expenseTx.id);
+        if (idx !== -1 && !idsToDelete.has(cross.expenseTx.id)) {
+          const oldTx = state.transactions[idx];
+          applyTransactionBalance(state, oldTx, -1);
+          const nextTx = {
+            ...oldTx,
+            type: 'transfer',
+            category: 'Transfer Saldo',
+            to_account_id: cross.incomeTx.account_id,
+            sync_status: 'pending',
+            updated_at: now
+          };
+          state.transactions[idx] = nextTx;
+          applyTransactionBalance(state, nextTx, 1);
+          convertedCount += 1;
+        }
+        idsToDelete.add(cross.incomeTx.id);
+      }
+    }
+
+    if (idsToDelete.size > 0) {
+      for (const tx of state.transactions) {
+        if (idsToDelete.has(tx.id)) {
+          applyTransactionBalance(state, tx, -1);
+          deletedCount += 1;
+        }
+      }
+      state.transactions = state.transactions.filter((t) => !idsToDelete.has(t.id));
+    }
+
+    if (convertTransfers) {
+      for (const item of audit.transfers.suspected) {
+        if (idsToDelete.has(item.tx.id)) continue;
+        const idx = state.transactions.findIndex((t) => t.id === item.tx.id);
+        if (idx === -1 || state.transactions[idx].type !== 'expense') continue;
+        const oldTx = state.transactions[idx];
+        applyTransactionBalance(state, oldTx, -1);
+        const nextTx = {
+          ...oldTx,
+          type: 'transfer',
+          category: 'Transfer Saldo',
+          to_account_id: item.suggestedTarget.id,
+          sync_status: 'pending',
+          updated_at: now
+        };
+        state.transactions[idx] = nextTx;
+        applyTransactionBalance(state, nextTx, 1);
+        convertedCount += 1;
+      }
+    }
+
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      ok: true,
+      deletedCount,
+      convertedCount,
       dailyBudget: computeDailyBudgetStatus(state)
     };
   },

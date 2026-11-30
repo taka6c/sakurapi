@@ -79,6 +79,7 @@ export const api = {
   ),
   createTransaction: (body) => call(() => request('/api/transactions', { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.createTransaction(body)),
   importTransactionsBatch: (body) => call(() => request('/api/transactions/batch', { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.importTransactionsBatch(body)),
+  cleanupAuditIssues: (body) => call(() => request('/api/transactions/audit-cleanup', { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.cleanupAuditIssues(body)),
   updateTransaction: (id, body) => call(() => request(`/api/transactions/${id}`, { method: 'PUT', body: JSON.stringify(body) }), () => cloudApi.updateTransaction(id, body)),
   deleteTransaction: (id) => call(() => request(`/api/transactions/${id}`, { method: 'DELETE' }), () => cloudApi.deleteTransaction(id)),
 
