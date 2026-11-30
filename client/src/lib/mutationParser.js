@@ -265,7 +265,7 @@ export function extractDateFromLine(line, fallbackMonth = '') {
     return { date: `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`, matchedText: isoMatch[0] };
   }
 
-  const dmyMatch = line.match(/\b(0?[1-9]|[12]\d|3[01])[-/](0?[1-9]|1[0-2])[-/](20\d{2}|\d{2})\b/);
+  const dmyMatch = line.match(/\b(0?[1-9]|[12]\d|3[01])[-/.](0?[1-9]|1[0-2])[-/.](20\d{2}|\d{2})\b/);
   if (dmyMatch) {
     const d = String(dmyMatch[1]).padStart(2, '0');
     const m = String(dmyMatch[2]).padStart(2, '0');
@@ -1033,6 +1033,7 @@ export function parseReceiptText(rawText = '', settings = {}) {
   const fullUpper = lines.join(' ').toUpperCase();
   const knownBrands = [
     ['INDOMARET', 'Indomaret'],
+    ['INDOMARCO', 'Indomaret'],
     ['ALFAMART', 'Alfamart'],
     ['ALFAMIDI', 'Alfamidi'],
     ['PERTAMINA', 'SPBU Pertamina'],
@@ -1078,8 +1079,8 @@ export function parseReceiptText(rawText = '', settings = {}) {
   let totalAmount = 0;
 
   const totalLinePriority = lines.filter((l) =>
-    /\b(GRAND\s*TOTAL|TOTAL\s*BAYAR|TOTAL\s*BELANJA|TOTAL\s*INC\s*TAX|SUBTOTAL|TOTAL|TAGIHAN|QRIS|DEBIT|KREDIT|EDC|GOPAY|OVO|DANA|SHOPEEPAY|TUNAI|CASH|BAYAR)\b/i.test(l) &&
-    !/\b(KEMBALI|KEMBALIAN|CHANGE|DISKON|VOUCHER|HEMAT|PPN|PB1|PAJAK|NET\s*SALES|QTY|ITEM|TOTAL\s*ORDER|PROMO|BERLANGGANAN|HANYA)\b/i.test(l)
+    /\b(GRAND\s*TOTAL|TOTAL\s*BAYAR|TOTAL\s*BELANJA|TOTAL\s*INC\s*TAX|HARGA\s*JUAL|NON\s*TUNAI|SUBTOTAL|TOTAL|TAGIHAN|PURCHASE|QRIS|DEBIT|KREDIT|EDC|GOPAY|OVO|DANA|SHOPEEPAY|TUNAI|CASH|BAYAR)\b/i.test(l) &&
+    !/\b(KEMBALI|KEMBALIAN|CHANGE|DISKON|VOUCHER|HEMAT|PPN|DPP|PB1|PAJAK|NET\s*SALES|QTY|ITEM|TOTAL\s*ORDER|PROMO|BERLANGGANAN|HANYA|ONGKIR)\b/i.test(l)
   );
 
   for (const line of totalLinePriority.reverse()) {
