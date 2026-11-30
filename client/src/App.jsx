@@ -32,7 +32,7 @@ export default function App() {
     year: getCurrentMonth().slice(0, 4),
     owner: 'all'
   }));
-  const [theme, setTheme] = useState(() => localStorage.getItem('sakurapi_theme') || 'dark');
+  const theme = 'dark';
   const [hideBalances, setHideBalances] = useState(() => localStorage.getItem('sakurapi_hide') === 'true');
 
   const [loading, setLoading] = useState(true);
@@ -66,13 +66,13 @@ export default function App() {
   }, [toast]);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem('sakurapi_theme', theme);
+    document.documentElement.dataset.theme = 'dark';
+    localStorage.setItem('sakurapi_theme', 'dark');
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#111814' : '#3D634B');
+      meta.setAttribute('content', '#080D1A');
     }
-  }, [theme]);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('sakurapi_hide', String(hideBalances));
@@ -109,10 +109,6 @@ export default function App() {
   useEffect(() => {
     refreshAll(month, insightsFilter);
   }, [month, insightsFilter, refreshAll]);
-
-  function handleToggleTheme() {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  }
 
   function handleOpenQuickLog(type = 'expense') {
     setQuickLogState({ open: true, type, editingTx: null });
@@ -345,8 +341,6 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         onOpenQuickLog={handleOpenQuickLog}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
         dailyBudget={dailyBudget}
         settings={settings}
         onClearDemo={handleClearDemo}
@@ -454,8 +448,6 @@ export default function App() {
                 <SettingsPage
                   settings={settings}
                   alarms={alarms}
-                  theme={theme}
-                  onToggleTheme={handleToggleTheme}
                   onSaveSettings={handleSaveSettings}
                   onAddCustomCategory={handleAddCustomCategory}
                   onRemoveCustomCategory={handleRemoveCustomCategory}

@@ -9,7 +9,8 @@ import {
   shiftMonth
 } from '../lib/formatters.js';
 import AssetBubbleChart from '../components/AssetBubbleChart.jsx';
-import { CashflowBarChart, DailySpendTrendChart } from '../components/TrendCharts.jsx';
+import { DailySpendTrendChart } from '../components/TrendCharts.jsx';
+import { ExpensesDonutChart, TransactionReportsBarChart } from '../components/ModernCharts.jsx';
 import { EmptyState } from '../components/StateViews.jsx';
 import { ChevronLeftIcon, ChevronRightIcon } from '../components/Icons.jsx';
 import AnimatedNumber from '../components/AnimatedNumber.jsx';
@@ -426,63 +427,81 @@ export default function InsightsPage({
             </section>
           </div>
 
-          {/* Bottom Row: Cashflow Chart (6M or 12M) + Top 5 Biggest Expenses */}
+          {/* Bottom Row: Paycent Striped Cashflow Bar Chart + Expenses Donut & Top 5 */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <section
               aria-label="Perbandingan pemasukan dan pengeluaran"
               className="lg:col-span-8 rounded-3xl p-5 sm:p-6 border"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', boxShadow: 'var(--shadow-lift)' }}
             >
               <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
-                {mode === 'year' ? `Arus Kas 12 Bulan Tahun ${year}` : 'Bagaimana Arus Kas 6 Bulan Terakhir?'}
+                {mode === 'year' ? `Laporan Transaksi 12 Bulan Tahun ${year}` : 'Laporan Transaksi 6 Bulan Terakhir'}
               </h2>
-              <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>
-                Perbandingan total pemasukan dan pengeluaran bulanan
+              <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
+                Sentuh atau arahkan kursor ke batang grafik untuk melihat rincian pemasukan dan pengeluaran
               </p>
-              <CashflowBarChart data={insights.cashflow6m} hideBalances={hideBalances} />
+              <TransactionReportsBarChart data={insights.cashflow6m} hideBalances={hideBalances} />
             </section>
 
             <section
-              aria-label="5 pengeluaran terbesar pada periode ini"
+              aria-label="Komposisi donat pengeluaran pada periode ini"
               className="lg:col-span-4 rounded-3xl p-5 sm:p-6 border"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', boxShadow: 'var(--shadow-lift)' }}
             >
-              <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
-                5 Pengeluaran Terbesar
+              <h2 className="font-display font-bold text-lg mb-1" style={{ color: 'var(--text-primary)' }}>
+                Ringkasan Pengeluaran
               </h2>
               <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>
-                Transaksi keluar terbesar pada {periodLabel}
+                Proporsi kategori terbesar pada {periodLabel}
               </p>
-
-              {(insights.topExpenses || []).length === 0 ? (
-                <p className="text-sm py-4" style={{ color: 'var(--text-secondary)' }}>
-                  Belum ada pengeluaran pada periode ini.
-                </p>
-              ) : (
-                <ul className="space-y-2.5">
-                  {insights.topExpenses.map((tx, idx) => (
-                    <li
-                      key={tx.id}
-                      className="rounded-2xl p-3 border flex items-center justify-between gap-2"
-                      style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-                          #{idx + 1} {tx.note || tx.category}
-                        </p>
-                        <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-                          {tx.account_name} ({tx.account_owner}) | {formatDateIndo(tx.occurred_date)}
-                        </p>
-                      </div>
-                      <span className="font-display font-bold text-xs sm:text-sm tabular-nums shrink-0" style={{ color: 'var(--danger-ink)' }}>
-                        -{formatRp(tx.amount, { masked: hideBalances })}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <ExpensesDonutChart
+                categories={insights.categoryBreakdown || []}
+                totalExpense={insights.monthExpense || 0}
+                hideBalances={hideBalances}
+              />
             </section>
           </div>
+
+          <section
+            aria-label="5 pengeluaran terbesar pada periode ini"
+            className="rounded-3xl p-5 sm:p-6 border"
+            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', boxShadow: 'var(--shadow-lift)' }}
+          >
+            <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
+              5 Pengeluaran Terbesar ({periodLabel})
+            </h2>
+            <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>
+              Transaksi keluar dengan nominal tertinggi pada periode terpilih
+            </p>
+
+            {(insights.topExpenses || []).length === 0 ? (
+              <p className="text-sm py-4" style={{ color: 'var(--text-secondary)' }}>
+                Belum ada pengeluaran pada periode ini.
+              </p>
+            ) : (
+              <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {insights.topExpenses.map((tx, idx) => (
+                  <li
+                    key={tx.id}
+                    className="rounded-2xl p-3.5 border flex items-center justify-between gap-2"
+                    style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                        #{idx + 1} {tx.note || tx.category}
+                      </p>
+                      <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                        {tx.account_name} ({tx.account_owner}) | {formatDateIndo(tx.occurred_date)}
+                      </p>
+                    </div>
+                    <span className="font-display font-bold text-xs sm:text-sm tabular-nums shrink-0" style={{ color: 'var(--danger-ink)' }}>
+                      -{formatRp(tx.amount, { masked: hideBalances })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
       )}
     </div>

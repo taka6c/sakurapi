@@ -1,35 +1,6 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #EAF0EC;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #F2F6F3;
-  --text-primary: #16241B;
-  --text-secondary: #4A5D50;
-  --sage-600: #3D634B;
-  --sage-btn: #3D634B;
-  --sage-soft: #DCE7DF;
-  --pocket-bg: #496C55;
-  --pocket-ink: #FFFFFF;
-  --pocket-ink-soft: #E6F2EA;
-  --income: #1F6E43;
-  --income-bg: #E3F4EA;
-  --danger: #B83227;
-  --danger-bg: #FDECEB;
-  --danger-ink: #9E2319;
-  --warning: #9A5B00;
-  --warning-bg: #FEF3DC;
-  --warning-ink: #7C4700;
-  --border-subtle: #D5E0D8;
-  --focus-ring: #2C523B;
-  --dock-bg: rgba(255, 255, 255, 0.88);
-  --dock-border: rgba(61, 99, 75, 0.16);
-  --shadow-lift: 0 14px 32px -12px rgba(22, 36, 27, 0.18);
-  --shadow-card-stack: 0 8px 18px -6px rgba(17, 24, 20, 0.24);
-  --gauge-track: #DFE7E2;
-}
-
-[data-theme="dark"] {
   --bg-canvas: #080D1A;
   --bg-surface: #0F172A;
   --bg-subtle: #162036;
@@ -51,7 +22,7 @@
   --warning-ink: #FCD34D;
   --border-subtle: rgba(148, 163, 184, 0.14);
   --focus-ring: #38BDF8;
-  --dock-bg: rgba(15, 23, 42, 0.9);
+  --dock-bg: rgba(15, 23, 42, 0.92);
   --dock-border: rgba(56, 189, 248, 0.18);
   --shadow-lift: 0 20px 44px -16px rgba(2, 6, 23, 0.78);
   --shadow-card-stack: 0 12px 26px -8px rgba(2, 6, 23, 0.65);

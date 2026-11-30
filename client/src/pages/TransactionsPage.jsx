@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   formatAccountOptionLabel,
   formatDateIndo,
@@ -88,7 +89,12 @@ export default function TransactionsPage({
   }, [filtered]);
 
   return (
-    <div className="space-y-5">
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+      className="space-y-5"
+    >
       {/* Toolbar */}
       <section
         aria-label="Filter dan ekspor transaksi"
@@ -346,6 +352,6 @@ export default function TransactionsPage({
           ))}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

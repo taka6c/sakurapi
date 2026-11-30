@@ -150,7 +150,12 @@ export default function GoalsPage({
   }
 
   return (
-    <div className="space-y-5">
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+      className="space-y-5"
+    >
       {/* Segmented Status Tabs & Add Button */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
@@ -629,6 +634,6 @@ export default function GoalsPage({
           </form>
         )}
       </Modal>
-    </div>
+    </motion.div>
   );
 }

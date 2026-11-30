@@ -23,8 +23,6 @@ const QUICK_CUSTOM_PRESETS = [
 export default function SettingsPage({
   settings,
   alarms = [],
-  theme,
-  onToggleTheme,
   onSaveSettings,
   onAddCustomCategory,
   onRemoveCustomCategory,
@@ -198,21 +196,12 @@ export default function SettingsPage({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
-              Profil & Tampilan
+              Profil &amp; Identitas Dompet
             </h2>
             <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Atur nama tampilan, foto profil dompet, serta tema siang/malam
+              Atur nama tampilan serta foto profil dompet pasangan Anda
             </p>
           </div>
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold border"
-            style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
-          >
-            Tema Aktif: {theme === 'dark' ? 'Mode Gelap' : 'Mode Terang'} (Ubah)
-          </button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
