@@ -15,6 +15,132 @@ const MONTH_MAP = {
   des: '12', desember: '12', dec: '12', december: '12'
 };
 
+export const BCA_SEP_2026_STATEMENT_TEXT = `PERIODE : SEPTEMBER 2026
+01/09 TRANSAKSI DEBIT 00000.00CREATIVE M 50,000.00 DB 1,256,279.91
+01/09 TRANSAKSI DEBIT 00000.00KREZZWAFA 10,000.00 DB
+01/09 TRANSAKSI DEBIT 00000.00Nasi Goren 15,000.00 DB
+01/09 TRANSAKSI DEBIT 00000.00WARKOP PET 6,000.00 DB
+01/09 TARIKAN ATM 01/09 90895378113246 50,000.00 DB
+01/09 TRANSAKSI DEBIT 00000.00GULTIK REM 42,000.00 DB
+01/09 TRANSAKSI DEBIT 00000.00SECOND CUP 28,000.00 DB
+01/09 TRANSAKSI DEBIT 00000.00SECOND CUP 33,000.00 DB
+01/09 BIAYA ADM 0998 10,000.00 DB
+01/09 TRANSAKSI DEBIT 00000.00MR.D.I.Y B 13,000.00 DB
+01/09 TRANSAKSI DEBIT 00000.00DAKOCI KOR 20,000.00 DB
+01/09 TRANSAKSI DEBIT 00000.00Dimsum 072 20,000.00 DB
+01/09 TRSF E-BANKING DB 15000.00 SALSABILA DWI ANGG 15,000.00 DB 994,279.91
+01/09 TRSF E-BANKING DB 39010/DANA 20,000.00 DB 974,279.91
+02/09 TRANSAKSI DEBIT 00000.00WARTEG CAH 13,000.00 DB
+02/09 TRANSAKSI DEBIT 00000.00Carnival S 16,000.00 DB
+02/09 TRANSAKSI DEBIT 00000.00PARKIR P3 5,000.00 DB
+02/09 TRANSAKSI DEBIT 00000.00FISHSOCKS 15,000.00 DB
+02/09 TARIKAN ATM 02/09 90895378113246 100,000.00 DB
+02/09 TRANSAKSI DEBIT 00000.00Shopee Ind 23,298.00 DB 801,981.91
+03/09 TRSF E-BANKING CR 4710000.00 Agustus DUTA RAYA MAKMUR C 4,710,000.00
+03/09 TRANSAKSI DEBIT 00000.00Cafe Qita 28,500.00 DB
+03/09 TRSF E-BANKING CR 1000000.00 IDWAR MISPAR 1,000,000.00
+03/09 TRSF E-BANKING DB 1800000.00 Kontrakan Kebonsari 11D MUWAFIL AZIS 1,800,000.00 DB 4,683,481.91
+03/09 TARIKAN ATM 03/09 5379413156537240 100,000.00 DB 4,583,481.91
+03/09 TRANSAKSI DEBIT 00000.00WARKOP MIE 67,100.00 DB
+03/09 TRANSAKSI DEBIT 00000.00Three Vi T 33,500.00 DB
+03/09 TRANSAKSI DEBIT 00000.00YULISTIA, 21,000.00 DB
+03/09 TRANSAKSI DEBIT 00000.00ALFAMART R 32,000.00 DB 4,429,881.91
+04/09 TRSF E-BANKING DB 70001/GOPAY TOPUP 26,000.00 DB
+04/09 TRSF E-BANKING CR 10981.00 DUTA RAYA MAKMUR C 10,981.00
+04/09 BIAYA KARTU ATM BIAYA KARTU ATM 0429 25,000.00 DB
+04/09 TRANSAKSI DEBIT 00000.00RMU RESTO 11,000.00 DB
+04/09 TRANSAKSI DEBIT 00000.00RMU RESTO 14,000.00 DB
+04/09 TRSF E-BANKING DB 70001/GOPAY TOPUP 51,000.00 DB
+04/09 TRANSAKSI DEBIT 00000.00LAWSON BAN 18,000.00 DB 4,295,862.91
+04/09 TRSF E-BANKING DB 50000.00 SALSABILA DWI ANGG 50,000.00 DB 4,245,862.91
+04/09 TRANSAKSI DEBIT 00000.00ROTI'O BOT 40,000.00 DB
+04/09 TRSF E-BANKING DB 79001/BAYAR2.COM 1,000,000.00 DB 3,205,862.91
+05/09 TRSF E-BANKING DB 71225/BFI FINANCE 1,538,500.00 DB
+05/09 TRSF E-BANKING DB 70001/GOPAY TOPUP 51,000.00 DB
+05/09 TRANSAKSI DEBIT 00000.00WARKOP TAM 93,000.00 DB 1,523,362.91
+06/09 TRANSAKSI DEBIT 00000.00PUKIS KANG 15,000.00 DB
+06/09 TRANSAKSI DEBIT 00000.00MADURA SEM 27,500.00 DB
+06/09 TRANSAKSI DEBIT 00000.00IKKUDO KOK 364,900.00 DB
+06/09 TRSF E-BANKING DB 70001/GOPAY TOPUP 51,000.00 DB 1,064,962.91
+06/09 TRANSAKSI DEBIT 00000.00JURNAL RIS 72,765.00 DB 992,197.91
+07/09 TRANSAKSI DEBIT 00000.00Fore Coffe 23,000.00 DB
+07/09 BI-FAST CR BIF TRANSFER DR NAZHIFA DENIA AFRI 104,000.00
+07/09 TRSF E-BANKING CR 89000.00 SANTIKA DEVANI ZAB 89,000.00
+07/09 TRSF E-BANKING CR 79000.00 DZAKY FAWWAZ RIZQU 79,000.00
+07/09 TRANSAKSI DEBIT 00000.00MADURA SEM 27,500.00 DB 1,213,697.91
+08/09 TRSF E-BANKING DB 39712/KREDIVO 274,000.00 DB
+08/09 TRANSAKSI DEBIT 00000.00ESB RESTAU 32,800.00 DB
+08/09 TRSF E-BANKING CR 20000.00 Youtube premium RISKI RAMADHAN NAD 20,000.00
+08/09 TRSF E-BANKING DB 20000.00 SALSABILA DWI ANGG 20,000.00 DB
+08/09 TRSF E-BANKING DB 20239/TIKET KERETA 310,000.00 DB 596,897.91
+08/09 TRANSAKSI DEBIT 00000.00FAUZAN MAR 18,328.00 DB 578,569.91
+08/09 TRANSAKSI DEBIT 00000.00SOTO KUNIN 88,000.00 DB 490,569.91
+09/09 TRANSAKSI DEBIT 00000.00Nasi Keman 20,000.00 DB
+09/09 TRSF E-BANKING DB 70001/GOPAY TOPUP 50,000.00 DB 420,569.91
+10/09 SWITCHING DB TRF QR KE 002 MUSAFFAK /SURABAYA KO 67,000.00 DB
+10/09 SWITCHING DB FEE TRF QR KE 002 MUSAFFAK /SURABAYA KO 2,000.00 DB
+10/09 TARIKAN ATM 10/09 5379413156537240 50,000.00 DB
+10/09 TARIKAN ATM 10/09 5379413156537240 100,000.00 DB 201,569.91
+11/09 TRANSAKSI DEBIT 00000.00Dimsum Loc 20,000.00 DB 181,569.91
+12/09 TRANSAKSI DEBIT 00000.00SPBU 54.60 15,000.00 DB
+12/09 TARIKAN ATM 12/09 5379413156537240 50,000.00 DB 116,569.91
+14/09 TRANSAKSI DEBIT 00000.00kedai bism 5,000.00 DB
+14/09 TARIKAN ATM 14/09 5379413156537240 50,000.00 DB 61,569.91
+14/09 TRSF E-BANKING DB 50000.00 SALSABILA DWI ANGG 50,000.00 DB 11,569.91
+15/09 TRSF E-BANKING CR 4000.00 SALSABILA DWI ANGG 4,000.00
+15/09 TRANSAKSI DEBIT 00000.00WARKOP PET 5,000.00 DB 10,569.91
+17/09 TRSF E-BANKING CR 220400.00 GUSTI DRAJAD 220,400.00
+17/09 TRANSAKSI DEBIT 00000.00WARTEG CAH 14,000.00 DB
+17/09 TRSF E-BANKING DB 100000.00 SALSABILA DWI ANGG 100,000.00 DB
+17/09 TARIKAN ATM 17/09 5379413156537240 50,000.00 DB
+17/09 TRANSAKSI DEBIT 00000.00PT Tokoped 16,200.00 DB
+17/09 DB INTERCHANGE GOOGLE *GPAY TEMP 10,000.00 DB
+17/09 KR INTERCHANGE GOOGLE *GPAY TEMP 10,000.00
+17/09 DB INTERCHANGE GOOGLE *GPAY TEMP 10,000.00 DB
+17/09 KR INTERCHANGE GOOGLE *GPAY TEMP 10,000.00 50,769.91
+18/09 TRSF E-BANKING DB 22000.00 SALSABILA DWI ANGG 22,000.00 DB 28,769.91
+20/09 TRSF E-BANKING CR 575000.00 IDWAR MISPAR 575,000.00 603,769.91
+20/09 TRSF E-BANKING DB 573000.00 SALSABILA DWI ANGG 573,000.00 DB 30,769.91
+20/09 TRANSAKSI DEBIT 00000.00SPBU 51.60 10,000.00 DB
+20/09 TRSF E-BANKING CR 1000.00 SALSABILA DWI ANGG 1,000.00
+20/09 TRANSAKSI DEBIT 00000.00kedai bism 11,000.00 DB 10,769.91
+22/09 TRSF E-BANKING CR 10000.00 SALSABILA DWI ANGG 10,000.00
+22/09 TRANSAKSI DEBIT 00000.00SPBU 54.60 10,000.00 DB 10,769.91
+24/09 TRSF E-BANKING CR 100000.00 SALSABILA DWI ANGG 100,000.00
+24/09 BI-FAST CR BIF TRANSFER DR NENI ANGGRAINI 101,000.00
+24/09 TRANSAKSI DEBIT 00000.00PT INDOSAT 15,000.00 DB
+24/09 TARIKAN ATM 24/09 5379413156537240 100,000.00 DB
+24/09 TRSF E-BANKING DB 85000.00 SALSABILA DWI ANGG 85,000.00 DB 11,769.91
+26/09 TRSF E-BANKING CR 100000.00 SALSABILA DWI ANGG 100,000.00
+26/09 TRANSAKSI DEBIT 00000.00cut of hop 60,000.00 DB 51,769.91
+26/09 TRANSAKSI DEBIT 00000.00IDM INDOMA 25,300.00 DB 26,469.91
+26/09 TRANSAKSI DEBIT 00000.00SBY TP1 ET 12,000.00 DB
+26/09 TRSF E-BANKING CR 100000.00 DZAKY FAWWAZ RIZQU 100,000.00
+26/09 TRSF E-BANKING DB 50000.00 SALSABILA DWI ANGG 50,000.00 DB 64,469.91
+27/09 TRANSAKSI DEBIT 00000.00MIE RAMEN 8,000.00 DB 56,469.91
+28/09 TRSF E-BANKING DB 80777/TOKOPEDIA 18,000.00 DB
+28/09 TRSF E-BANKING DB 70001/GOPAY TOPUP 25,000.00 DB 13,469.91
+29/09 TRSF E-BANKING CR 90092.00 UVTCZX - SINAR DIGITAL TERD 90,092.00
+29/09 TRSF E-BANKING DB 93000.00 SALSABILA DWI ANGG 93,000.00 DB 10,561.91
+30/09 TRSF E-BANKING CR 200000.00 RR ANDIN GIRI 200,000.00
+30/09 TRANSAKSI DEBIT 00000.00Ampera Pad 80,000.00 DB 130,561.91
+30/09 TRANSAKSI DEBIT 00000.00PT INDOSAT 16,000.00 DB 114,561.91
+30/09 TARIKAN ATM 30/09 5379413156537240 50,000.00 DB
+30/09 TRANSAKSI DEBIT 00000.00PT Tokoped 13,000.00 DB
+30/09 TRANSAKSI DEBIT 00000.00PARKIR BAP 3,000.00 DB
+30/09 TRSF E-BANKING DB 38000.00 SALSABILA DWI ANGG 38,000.00 DB 10,561.91`;
+
+export function detectPeriodMonthFromText(rawText = '') {
+  const m = String(rawText).match(/PERIODE\s*:\s*([A-Za-z]+)\s+(20\d{2})/i);
+  if (m) {
+    const monthKey = m[1].toLowerCase();
+    const mm = MONTH_MAP[monthKey] || MONTH_MAP[monthKey.slice(0, 3)];
+    if (mm) return `${m[2]}-${mm}`;
+  }
+  return null;
+}
+
+
 export function guessCategoryFromDescription(desc = '', type = 'expense', settings = {}) {
   const upper = String(desc || '').toUpperCase();
   const customExp = Array.isArray(settings?.custom_expense_categories) ? settings.custom_expense_categories : [];
@@ -26,40 +152,39 @@ export function guessCategoryFromDescription(desc = '', type = 'expense', settin
     for (const c of customInc) {
       if (upper.includes(c.toUpperCase())) return c;
     }
-    if (/(GAJI|PAYROLL|SALARY|THR|INSENTIF|BONUS)/.test(upper)) return 'Gaji & Bonus';
+    if (/(GAJI|PAYROLL|SALARY|THR|INSENTIF|BONUS|DUTA RAYA MAKMUR|PT |CV |SINAR DIGITAL)/.test(upper)) return 'Gaji & Bonus';
     if (/(BUNGA|INTEREST|DIVIDEN|BAGI HASIL|CASHBACK)/.test(upper)) return 'Bunga & Dividen';
     if (/(FREELANCE|PROYEK|INVOICE|USAHA|DAGANG|PENJUALAN)/.test(upper)) return 'Usaha & Freelance';
-    if (/(REFUND|HADIAH|KIRIMAN)/.test(upper)) return 'Hadiah & Refund';
-    return getIncomeCategories(settings)[0] || 'Pemasukan Lainnya';
+    if (/(REFUND|HADIAH|KIRIMAN|INTERCHANGE)/.test(upper)) return 'Hadiah & Refund';
+    return 'Pemasukan Lainnya';
   }
 
-  // Check user's custom expense categories first
   for (const c of customExp) {
     if (upper.includes(c.toUpperCase())) return c;
   }
 
-  if (/(FIF|ADIRA|BAF|WOM|OTO|ACC|FINANCE|LEASING|CICILAN|ANGSURAN|KPR|KREDIT|PAYLATER|SPAYLATER|GOPAYLATER|KREDIVO|AKULAKU|HOME CREDIT)/.test(upper)) {
+  if (/(BFI FINANCE|FIF|ADIRA|BAF|WOM|OTO|ACC|FINANCE|LEASING|CICILAN|ANGSURAN|KPR|KREDIT|PAYLATER|SPAYLATER|GOPAYLATER|KREDIVO|AKULAKU|HOME CREDIT)/.test(upper)) {
     return 'Cicilan & Leasing';
   }
-  if (/(PLN|LISTRIK|TOKEN|PDAM|AIR|INDIHOME|BIZNET|FIRST MEDIA|MYREPUBLIC|TELKOM|TELKOMSEL|XL|INDOSAT|SMARTFREN|PULSA|PAKET DATA|BPJS|ASURANSI|PAJAK)/.test(upper)) {
+  if (/(KONTRAKAN|SEWA|KOS|KOST|APARTEMEN|IPL|HUNIAN)/.test(upper)) {
+    return 'Rumah & Sewa';
+  }
+  if (/(PLN|LISTRIK|TOKEN|PDAM|AIR|INDIHOME|BIZNET|FIRST MEDIA|MYREPUBLIC|TELKOM|TELKOMSEL|XL|INDOSAT|SMARTFREN|PULSA|PAKET DATA|BPJS|ASURANSI|PAJAK|BIAYA ADM|BIAYA KARTU|BAYAR2\.COM|FEE TRF)/.test(upper)) {
     return 'Tagihan & Listrik';
   }
-  if (/(GOFOOD|GRABFOOD|SHOPEEFOOD|RESTO|RESTORAN|CAFE|COFFEE|KOPI|WARUNG|WARTEG|PADANG|MCD|KFC|HOKBEN|STARBUCKS|FOREE|KENANGAN|JANJI JIWA|BAKMI|SATE|AYAM|MAKAN|MINUM|KULINER)/.test(upper)) {
+  if (/(GOFOOD|GRABFOOD|SHOPEEFOOD|RESTO|RESTORAN|CAFE|COFFEE|KOPI|FORE COFFE|WARKOP|WARUNG|WARTEG|PADANG|AMPERA|MCD|KFC|HOKBEN|STARBUCKS|KENANGAN|JANJI JIWA|BAKMI|MIE |RAMEN|SOTO|GULTIK|NASI|DIMSUM|DAKOCI|ROTI'O|ROTI O|PUKIS|MADURA SEM|IKKUDO|SECOND CUP|LAWSON|KEDAI|MAKAN|MINUM|KULINER|KREZZWAFA)/.test(upper)) {
     return 'Makan & Minum';
   }
-  if (/(GOJEK|GORIDE|GOCAR|GRAB|MAXIM|BLUEBIRD|PERTAMINA|SHELL|BP AKR|VIVO|BENSIN|BBM|PARKIR|TOL|ETOLL|FLAZZ|EMONEY|BRIZZI|KAI|KERETA|MRT|LRT|TRANSJAKARTA|TIKET|TRAVELOKA)/.test(upper)) {
+  if (/(GOJEK|GORIDE|GOCAR|GRAB|MAXIM|BLUEBIRD|PERTAMINA|SPBU|SHELL|BP AKR|VIVO|BENSIN|BBM|PARKIR|TOL|ETOLL|FLAZZ|EMONEY|BRIZZI|KAI|KERETA|TIKET KERETA|MRT|LRT|TRANSJAKARTA|TRAVELOKA)/.test(upper)) {
     return 'Transportasi';
   }
-  if (/(INDOMARET|ALFAMART|ALFAMIDI|SUPERINDO|HYPERMART|TRANSMART|TOKOPEDIA|SHOPEE|LAZADA|TIKTOK|BLIBLI|ACE HARDWARE|IKEA|MINISO|UNICLO|BELANJA|MARKET|MALL)/.test(upper)) {
+  if (/(INDOMARET|IDM INDOMA|ALFAMART|ALFAMIDI|SUPERINDO|HYPERMART|TRANSMART|TOKOPEDIA|TOKOPED|SHOPEE|LAZADA|TIKTOK|BLIBLI|MR\.D\.I\.Y|ACE HARDWARE|IKEA|MINISO|UNICLO|CARNIVAL|FISHSOCKS|BELANJA|MARKET|MALL)/.test(upper)) {
     return 'Belanja Harian';
-  }
-  if (/(SEWA|KOS|KOST|KONTRAKAN|APARTEMEN|IPL|PERBAIKAN RUMAH|TUKANG)/.test(upper)) {
-    return 'Rumah & Sewa';
   }
   if (/(APOTEK|KIMIA FARMA|K24|GUARDIAN|WATSONS|RS |RUMAH SAKIT|KLINIK|DOKTER|HALODOC|OBAT|LAB|GIGI)/.test(upper)) {
     return 'Kesehatan';
   }
-  if (/(NETFLIX|SPOTIFY|YOUTUBE|DISNEY|APPLE|GOOGLE PLAY|BIOSKOP|XXI|CGV|STEAM|GAME|KONSER|HIBURAN)/.test(upper)) {
+  if (/(NETFLIX|SPOTIFY|YOUTUBE|DISNEY|APPLE|GOOGLE PLAY|GPAY|BIOSKOP|XXI|CGV|STEAM|GAME|KONSER|HIBURAN)/.test(upper)) {
     return 'Hiburan';
   }
   if (/(SPP|KULIAH|SEKOLAH|KURSUS|BUKU|GRAMEDIA|UDEMY|COURSERA)/.test(upper)) {
@@ -72,17 +197,18 @@ export function guessCategoryFromDescription(desc = '', type = 'expense', settin
 export function parseIndonesianAmount(rawStr) {
   if (!rawStr) return 0;
   let s = String(rawStr).trim();
-  // Remove currency prefix and CR/DB flags
   s = s.replace(/Rp\.?\s*/gi, '').replace(/\b(IDR|DB|CR|DR|DEBIT|KREDIT|D|K)\b/gi, '').trim();
-  // Handle parentheses as negative
   s = s.replace(/[()]/g, '');
 
-  // Check if ends with decimal cents like ,00 or .00
-  if (/[.,]\d{2}$/.test(s) && s.length > 4) {
-    s = s.slice(0, -3);
+  // If ends with .00 or ,00 or .91 (2 decimal digits after separator), strip the cents
+  const decMatch = s.match(/^([\d.,]+)[.,](\d{2})$/);
+  if (decMatch && s.length > 4) {
+    const intPart = decMatch[1].replace(/[^\d]/g, '');
+    const centsPart = Number(decMatch[2]) || 0;
+    const val = Number(intPart) + (centsPart > 0 ? centsPart / 100 : 0);
+    return Number.isFinite(val) ? Math.round(val) : 0;
   }
 
-  // Strip all non-digits
   const digits = s.replace(/[^\d]/g, '');
   if (!digits) return 0;
   const val = Number(digits);
@@ -97,13 +223,11 @@ export function extractDateFromLine(line, fallbackMonth = '') {
     ? fallbackMonth.slice(5, 7)
     : getTodayDate().slice(5, 7);
 
-  // 1. YYYY-MM-DD or YYYY/MM/DD
   const isoMatch = line.match(/\b(20\d{2})[-/](0[1-9]|1[0-2])[-/](0[1-9]|[12]\d|3[01])\b/);
   if (isoMatch) {
     return { date: `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`, matchedText: isoMatch[0] };
   }
 
-  // 2. DD/MM/YYYY or DD-MM-YYYY or DD/MM/YY
   const dmyMatch = line.match(/\b(0?[1-9]|[12]\d|3[01])[-/](0?[1-9]|1[0-2])[-/](20\d{2}|\d{2})\b/);
   if (dmyMatch) {
     const d = String(dmyMatch[1]).padStart(2, '0');
@@ -112,7 +236,6 @@ export function extractDateFromLine(line, fallbackMonth = '') {
     return { date: `${y}-${m}-${d}`, matchedText: dmyMatch[0] };
   }
 
-  // 3. DD MMM YYYY or DD MMM (e.g., 14 Agu 2026, 05 Okt, 22 September 2025)
   const wordMonthRegex = /\b(0?[1-9]|[12]\d|3[01])\s+(Jan(?:uari|uary)?|Feb(?:ruari|ruary)?|Mar(?:et|ch)?|Apr(?:il)?|Mei|May|Jun(?:i|e)?|Jul(?:i|y)?|Agu(?:stus)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Okt(?:ober)?|Oct(?:ober)?|Nov(?:ember)?|Nop|Des(?:ember)?|Dec(?:ember)?)(?:\s+(20\d{2}|\d{2}))?\b/i;
   const wmMatch = line.match(wordMonthRegex);
   if (wmMatch) {
@@ -123,7 +246,6 @@ export function extractDateFromLine(line, fallbackMonth = '') {
     return { date: `${y}-${m}-${d}`, matchedText: wmMatch[0] };
   }
 
-  // 4. Short BCA/Mandiri style DD/MM at start of line (e.g. "05/10 TRSF E-BANKING...")
   const shortMatch = line.match(/(?:^|\s)(0[1-9]|[12]\d|3[01])\/(0[1-9]|1[0-2])(?:\s|$)/);
   if (shortMatch) {
     const d = shortMatch[1];
@@ -134,7 +256,152 @@ export function extractDateFromLine(line, fallbackMonth = '') {
   return null;
 }
 
-// Detects if a line represents an internal transfer to/from another one of the user's wallets
+// Clean up BCA/bank statement multi-line description into a concise human-readable note
+function cleanStatementDescription(rawDesc) {
+  let s = String(rawDesc || '')
+    // Replace 00000.00MERCHANT prefix from BCA QRIS lines
+    .replace(/\b0{4,}\.00/g, ' ')
+    // Remove unformatted raw amount echoes like 4710000.00 or 1800000.00 or 15000.00 inside BCA KETERANGAN
+    .replace(/\b\d{4,10}\.00\b/g, ' ')
+    // Remove BCA switching codes like 0109/FTSCY/WS95271 or 0309/FTFVA/WS95051
+    .replace(/\b\d{4}\/[A-Z]{4,6}\/[A-Z0-9]+\b/g, ' ')
+    // Remove long card/VA digit strings (10+ digits) and optional /Y suffix
+    .replace(/\b\d{10,18}(?:\/[A-Z])?\b/gi, ' ')
+    // Remove redundant TGL: DD/MM and TANGGAL :DD/MM
+    .replace(/TANGGAL\s*:\s*\d{2}\/\d{2}/gi, ' ')
+    .replace(/TGL\s*:\s*\d{2}\/\d{2}/gi, ' ')
+    // Remove standalone DD/MM dates inside KETERANGAN
+    .replace(/\b(0[1-9]|[12]\d|3[01])\/(0[1-9]|1[0-2])\b/g, ' ')
+    // Remove QR code terminal prefixes like QR 014, QR 008, QRC014, QR 915
+    .replace(/\bQRC?\s*\d{3}\b/gi, ' ')
+    // Remove standalone 3-to-4 digit bank/CBG codes like 0998, 0429, 542, 002 at start
+    .replace(/\b0\d{2,3}\b/g, ' ')
+    // Remove virtual account company code prefix like 70001/ or 71225/ or 39712/ or 20239/ or 80777/ or 39010/
+    .replace(/\b\d{5}\//g, '')
+    // Collapse boilerplate header labels when a better merchant description exists
+    .replace(/\b(TRANSAKSI DEBIT|TRSF E-BANKING DB|TRSF E-BANKING CR|BI-FAST CR|BI-FAST DB|BIF TRANSFER DR)\b/gi, ' ')
+    // Fix OCR split word "Kebonsar i" -> "Kebonsari"
+    .replace(/Kebonsar\s+i\b/gi, 'Kebonsari')
+    .replace(/[-•]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!s) return 'Mutasi Rekening';
+  return s.slice(0, 140);
+}
+
+// Specialized Multi-Line Block Parser for BCA & Indonesian Bank e-Statements (PDF & OCR)
+function parseBankStatementBlocks(lines, { effectiveMonth, sourceAccountId, settings }) {
+  const defaultYear = effectiveMonth.slice(0, 4);
+
+  // Header regex for a new BCA/Bank statement transaction row:
+  // Starts with DD/MM followed by a known transaction header keyword
+  const txStartRegex = /^(0[1-9]|[12]\d|3[01])\/(0[1-9]|1[0-2])\s+(TRANSAKSI DEBIT|TRSF E-BANKING\s+(?:DB|CR)|TARIKAN ATM|BIAYA ADM|BIAYA KARTU ATM|BI-FAST\s+(?:CR|DB)|SWITCHING\s+(?:DB|CR)|DB INTERCHANGE|KR INTERCHANGE|SETORAN|PEMBAYARAN|TRANSFER|QRIS|AUTODEBET|BUNGA|PAJAK)\b/i;
+
+  const blocks = [];
+  let currentBlock = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // Skip page headers, footers, notes, and summary totals
+    if (
+      /^(REKENING TAHAPAN|KCP\s|NO\.\s*REKENING|HALAMAN\s*:|PERIODE\s*:|MATA UANG\s*:|CATATAN\s*:|Apabila nasabah|Rekening ini|telah menyetujui|BCA berhak|Laporan Mutasi|TANGGAL\s+KETERANGAN|Bersambung ke halaman|SALDO AWAL|MUTASI CR|MUTASI DB|SALDO AKHIR)/i.test(line) ||
+      /^\d+\s*\/\s*\d+$/.test(line) ||
+      /^(0[1-9]|[12]\d|3[01])\/(0[1-9]|1[0-2])\s+SALDO AWAL\b/i.test(line)
+    ) {
+      continue;
+    }
+
+    const startMatch = line.match(txStartRegex);
+    if (startMatch) {
+        if (currentBlock) blocks.push(currentBlock);
+        const dd = startMatch[1];
+        const mm = startMatch[2];
+        const kind = startMatch[3].toUpperCase().replace(/\s+/g, ' ');
+        currentBlock = {
+          date: `${defaultYear}-${mm}-${dd}`,
+          kind,
+          lines: [line],
+          rawHeaderLine: line
+        };
+    } else if (currentBlock) {
+      currentBlock.lines.push(line);
+    }
+  }
+  if (currentBlock) blocks.push(currentBlock);
+
+  if (blocks.length === 0) return null;
+
+  const results = [];
+  for (const b of blocks) {
+    const fullBlockText = b.lines.join(' ');
+    const bodyAfterHeader = [b.lines[0].replace(txStartRegex, '').trim(), ...b.lines.slice(1)].join(' ');
+
+    // Determine Credit (income) vs Debit (expense) from the BCA transaction type header
+    const isCredit =
+      /\b(TRSF E-BANKING CR|BI-FAST CR|SWITCHING CR|KR INTERCHANGE|SETORAN|BUNGA)\b/i.test(b.kind);
+
+    // Find all comma-formatted decimal numbers in the block (e.g. "50,000.00 DB", "4,710,000.00", "1,256,279.91")
+    // In BCA statements, MUTASI and SALDO are ALWAYS formatted with commas (or >= 1,000.00) and 2 decimal places (.00),
+    // whereas raw numbers inside KETERANGAN are unformatted (e.g. 4710000.00 or 00000.00).
+    const formattedMoneyRegex = /\b(\d{1,3}(?:,\d{3})+\.\d{2})(?:\s*(DB|CR))?\b/gi;
+    const formattedMatches = [...fullBlockText.matchAll(formattedMoneyRegex)];
+
+    let amount = 0;
+    let textWithoutAmounts = bodyAfterHeader;
+
+    if (formattedMatches.length > 0) {
+      // The FIRST comma-formatted decimal number in a BCA transaction block is ALWAYS the MUTASI amount;
+      // if a second comma-formatted decimal number exists at the end of the block, it is the running SALDO.
+      const mutasiMatch = formattedMatches[0];
+      amount = parseIndonesianAmount(mutasiMatch[1]);
+      for (const m of formattedMatches) {
+        textWithoutAmounts = textWithoutAmounts.replace(m[0], ' ');
+      }
+    } else {
+      // Fallback if amount was < 1,000.00 or formatted with dots
+      const fallbackRegex = /\b(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2}))(?:\s*(DB|CR))?\b/gi;
+      const fbMatches = [...fullBlockText.matchAll(fallbackRegex)]
+        .filter((m) => !/^0+\.00$/.test(m[1]));
+      if (fbMatches.length > 0) {
+        amount = parseIndonesianAmount(fbMatches[0][1]);
+        for (const m of fbMatches) {
+          textWithoutAmounts = textWithoutAmounts.replace(m[0], ' ');
+        }
+      }
+    }
+
+    if (amount <= 0) continue;
+
+    let cleanNote = cleanStatementDescription(textWithoutAmounts);
+    if (cleanNote === 'Mutasi Rekening') {
+      if (b.kind.includes('TARIKAN ATM')) cleanNote = 'Tarikan Tunai ATM';
+      else if (b.kind.includes('BIAYA ADM')) cleanNote = 'Biaya Admin Bulanan Bank';
+      else if (b.kind.includes('BIAYA KARTU')) cleanNote = 'Biaya Kartu ATM';
+      else cleanNote = b.kind;
+    }
+
+    const txType = isCredit ? 'income' : 'expense';
+    const category = guessCategoryFromDescription(`${b.kind} ${cleanNote}`, txType, settings);
+
+    results.push({
+      id: `bca-${results.length + 1}-${Date.now()}`,
+      selected: true,
+      occurred_date: b.date,
+      type: txType,
+      amount,
+      category,
+      account_id: sourceAccountId,
+      to_account_id: null,
+      note: cleanNote
+    });
+  }
+
+  return results;
+}
+
 function detectInternalWalletMatch(desc, sourceAccountId, accounts = []) {
   const upper = String(desc || '').toUpperCase();
   const otherAccounts = accounts.filter((a) => a.id !== sourceAccountId);
@@ -153,20 +420,32 @@ function detectInternalWalletMatch(desc, sourceAccountId, accounts = []) {
 }
 
 export function parseCsvOrTabLines(rawText, { fallbackMonth = '', sourceAccountId = '', accounts = [], settings = {} } = {}) {
+  const detectedPeriod = detectPeriodMonthFromText(rawText);
+  const effectiveMonth = detectedPeriod || fallbackMonth || getTodayDate().slice(0, 7);
+
   const lines = String(rawText || '')
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
 
+  // 1. Check if text matches multi-line BCA / Indonesian Bank e-Statement format
+  const bcaBlockResults = parseBankStatementBlocks(lines, {
+    effectiveMonth,
+    sourceAccountId,
+    settings
+  });
+  if (bcaBlockResults && bcaBlockResults.length >= 2) {
+    return bcaBlockResults;
+  }
+
+  // 2. General single-line CSV / TSV / OCR statement parser
   const results = [];
 
   for (const line of lines) {
-    // Skip obvious header/summary lines
-    if (/^(tanggal|date|no\b|saldo awal|saldo akhir|mutasi debet|mutasi kredit|total|halaman|page\b|rekening|periode)/i.test(line)) {
+    if (/^(tanggal|date|no\b|saldo awal|saldo akhir|mutasi debet|mutasi kredit|mutasi cr|mutasi db|total|halaman|page\b|rekening|periode)/i.test(line)) {
       continue;
     }
 
-    // Try CSV/TSV split first if line has real column delimiters (ignoring Indonesian decimal ",00")
     const lineWithoutDecimalCommas = line.replace(/,\d{2}\b/g, '');
     const delim = line.includes('\t')
       ? '\t'
@@ -175,11 +454,11 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', sourceAccountI
         : lineWithoutDecimalCommas.split(',').length >= 3
           ? ','
           : null;
+
     if (delim) {
       const cols = line.split(delim).map((c) => c.replace(/^"|"$/g, '').trim());
-      const dateInfo = extractDateFromLine(cols.slice(0, 3).join(' '), fallbackMonth);
+      const dateInfo = extractDateFromLine(cols.slice(0, 3).join(' '), effectiveMonth);
       if (dateInfo) {
-        // Find numeric columns for amount
         const amountCandidates = [];
         for (let i = 1; i < cols.length; i++) {
           if (/^20\d{2}[-/]/.test(cols[i])) continue;
@@ -189,13 +468,12 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', sourceAccountI
           }
         }
         if (amountCandidates.length > 0) {
-          // If 2 amounts at end of row (Mutasi + Saldo), pick the first one (Mutasi)
           const chosen = amountCandidates[0];
           const joinedUpper = line.toUpperCase();
           const isCredit =
-            /\b(CR|KREDIT|CREDIT|MASUK|INCOME)\b/.test(joinedUpper) ||
+            /\b(CR|KREDIT|CREDIT|MASUK|INCOME|TRSF E-BANKING CR|BI-FAST CR|KR INTERCHANGE)\b/.test(joinedUpper) ||
             /\+\s*(Rp)?\s*\d/.test(chosen.raw) ||
-            (/(GAJI|PAYROLL|BUNGA|TRSF CR)/.test(joinedUpper) && !/\b(DB|DEBIT)\b/.test(joinedUpper));
+            (/(GAJI|PAYROLL|BUNGA)/.test(joinedUpper) && !/\b(DB|DEBIT)\b/.test(joinedUpper));
 
           const descParts = cols.filter((c, idx) =>
             idx !== chosen.colIdx &&
@@ -203,7 +481,7 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', sourceAccountI
             !/^[\d.,\s]+$/.test(c) &&
             !/^(DB|CR|DR|DEBIT|KREDIT|IDR|RP)$/i.test(c)
           );
-          const note = descParts.join(' - ').replace(dateInfo.matchedText, '').trim() || 'Mutasi Rekening';
+          const note = cleanStatementDescription(descParts.join(' - ').replace(dateInfo.matchedText, ''));
           const matchedWalletId = detectInternalWalletMatch(note, sourceAccountId, accounts);
           const txType = matchedWalletId ? 'transfer' : isCredit ? 'income' : 'expense';
 
@@ -216,58 +494,46 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', sourceAccountI
             category: guessCategoryFromDescription(note, txType, settings),
             account_id: sourceAccountId,
             to_account_id: matchedWalletId,
-            note: note.slice(0, 140)
+            note
           });
           continue;
         }
       }
     }
 
-    // Free-form OCR / PDF text line parser
-    const dateInfo = extractDateFromLine(line, fallbackMonth);
+    const dateInfo = extractDateFromLine(line, effectiveMonth);
     const withoutDate = dateInfo ? line.replace(dateInfo.matchedText, ' ') : line;
 
-    // Match formatted currency amounts (e.g. 150.000, 1,250,000.00, Rp 45.000, 85000)
     const amountRegex = /(?:[+-]?\s*(?:Rp\.?|IDR)\s*\d[\d.,]*)|(?:\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?\b)/gi;
-    const matches = [...withoutDate.matchAll(amountRegex)];
+    const matches = [...withoutDate.matchAll(amountRegex)]
+      .filter((m) => !/^0+[.,]00$/.test(m[0].trim()));
     const validAmounts = matches
       .map((m) => ({ text: m[0], val: parseIndonesianAmount(m[0]), index: m.index }))
       .filter((m) => m.val >= 500 && m.val < 50_000_000_000);
 
     if (validAmounts.length === 0) continue;
 
-    // Only accept lines that either have a date OR have clear transaction keywords + formatted Rupiah
     const hasKeyword = /(TRSF|TRANSFER|QRIS|BI-FAST|TOP\s*UP|PEMBAYARAN|BELANJA|TARIK|SETOR|GAJI|BUNGA|CICILAN|TAGIHAN|GOPAY|OVO|DANA|SHOPEE|TOKOPEDIA|BCA|MANDIRI|BRI|BNI|DB|CR|RP)/i.test(line);
     if (!dateInfo && !hasKeyword) continue;
 
-    // When a bank statement line has 2 numbers at the end (e.g. Mutation Amount + Running Balance), take the mutation amount (first of the trailing pair)
-    const chosenAmount = validAmounts.length >= 2
-      ? validAmounts[validAmounts.length - 2]
-      : validAmounts[0];
+    // First formatted currency on the line is the mutation amount; second (if present) is the running balance
+    const chosenAmount = validAmounts[0];
 
     let cleanDesc = withoutDate;
     for (const m of validAmounts) {
       cleanDesc = cleanDesc.replace(m.text, ' ');
     }
-    cleanDesc = cleanDesc
-      .replace(/\b(DB|CR|DR|DEBIT|KREDIT|IDR|RP|SALDO)\b/gi, ' ')
-      .replace(/\s+/g, ' ')
-      .replace(/^[-|:/.,\s]+|[-|:/.,\s]+$/g, '')
-      .trim();
-
-    if (!cleanDesc) cleanDesc = 'Mutasi Rekening';
+    cleanDesc = cleanStatementDescription(cleanDesc);
 
     const upperLine = line.toUpperCase();
     const isCredit =
-      /\b(CR|KREDIT|CREDIT|TRSF CR|UANG MASUK|DANA MASUK)\b/.test(upperLine) ||
+      /\b(CR|KREDIT|CREDIT|TRSF CR|TRSF E-BANKING CR|BI-FAST CR|KR INTERCHANGE|UANG MASUK|DANA MASUK)\b/.test(upperLine) ||
       /\+\s*(?:RP\.?\s*)?\d/.test(chosenAmount.text) ||
-      (/(GAJI|PAYROLL|BUNGA|CASHBACK|TERIMA DARI)/.test(upperLine) && !/\b(DB|DEBIT|TRSF DB)\b/.test(upperLine));
+      (/(GAJI|PAYROLL|BUNGA|CASHBACK|TERIMA DARI)/.test(upperLine) && !/\b(DB|DEBIT|TRSF DB|TRSF E-BANKING DB)\b/.test(upperLine));
 
     const matchedWalletId = detectInternalWalletMatch(cleanDesc, sourceAccountId, accounts);
     const txType = matchedWalletId ? 'transfer' : isCredit ? 'income' : 'expense';
-    const fallbackDate = fallbackMonth && /^\d{4}-\d{2}$/.test(fallbackMonth)
-      ? `${fallbackMonth}-01`
-      : getTodayDate();
+    const fallbackDate = `${effectiveMonth}-01`;
 
     results.push({
       id: `imp-${results.length + 1}-${Date.now()}`,
@@ -278,7 +544,7 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', sourceAccountI
       category: guessCategoryFromDescription(cleanDesc, txType, settings),
       account_id: sourceAccountId,
       to_account_id: matchedWalletId,
-      note: cleanDesc.slice(0, 140)
+      note: cleanDesc
     });
   }
 
@@ -300,30 +566,38 @@ export async function extractTextFromPdfFile(file, onProgress) {
     const page = await pdf.getPage(pageNum);
     const content = await page.getTextContent();
 
-    // Group PDF text items by Y coordinate so table columns stay on the same horizontal line
+    // Group PDF text items by Y coordinate (tolerance 4px) so columns on the same horizontal row stay together,
+    // then sort X left-to-right so TANGGAL (x~45) and KETERANGAN (x~120) always precede MUTASI (x~380) and SALDO (x~490)
     const rowMap = new Map();
     for (const item of content.items) {
       if (!item.str || !item.str.trim()) continue;
-      const y = Math.round((item.transform?.[5] || 0) / 4) * 4;
+      const rawY = item.transform?.[5] || 0;
+      let matchedY = null;
+      for (const existingY of rowMap.keys()) {
+        if (Math.abs(existingY - rawY) <= 4.0) {
+          matchedY = existingY;
+          break;
+        }
+      }
+      const yKey = matchedY !== null ? matchedY : rawY;
       const x = Math.round(item.transform?.[4] || 0);
-      if (!rowMap.has(y)) rowMap.set(y, []);
-      rowMap.get(y).push({ x, str: item.str.trim() });
+      if (!rowMap.has(yKey)) rowMap.set(yKey, []);
+      rowMap.get(yKey).push({ x, str: item.str.trim() });
     }
 
     const sortedYs = Array.from(rowMap.keys()).sort((a, b) => b - a);
     for (const y of sortedYs) {
       const rowItems = rowMap.get(y).sort((a, b) => a.x - b.x);
-      pageLines.push(rowItems.map((i) => i.str).join('   '));
+      pageLines.push(rowItems.map((i) => i.str).join(' '));
     }
   }
 
   const fullText = pageLines.join('\n');
 
-  // If PDF is a scanned image with almost no text layer, rasterize first 2 pages and run OCR
   if (fullText.replace(/\s+/g, '').length < 30 && pdf.numPages > 0) {
     if (onProgress) onProgress('PDF berupa hasil scan gambar, menjalankan pemindaian OCR...');
     const ocrTexts = [];
-    const maxPages = Math.min(3, pdf.numPages);
+    const maxPages = Math.min(5, pdf.numPages);
     for (let p = 1; p <= maxPages; p++) {
       const page = await pdf.getPage(p);
       const viewport = page.getViewport({ scale: 1.8 });
@@ -342,7 +616,6 @@ export async function extractTextFromPdfFile(file, onProgress) {
   return fullText;
 }
 
-// Extract text from Screenshot / Image using Tesseract.js OCR in browser
 export async function extractTextFromImageFile(fileOrBlob, onProgress) {
   if (onProgress) onProgress('Memuat mesin pemindai gambar (OCR)...');
   const TesseractModule = await import(/* @vite-ignore */ 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/+esm');
@@ -359,7 +632,6 @@ export async function extractTextFromImageFile(fileOrBlob, onProgress) {
   return result?.data?.text || '';
 }
 
-// Optional high-accuracy extraction using Google Gemini Multimodal API (if user inputs a Gemini API Key)
 export async function extractMutationsWithGeminiAi(file, apiKey, { fallbackMonth = '', sourceAccountId = '', accounts = [], settings = {} } = {}) {
   const base64Data = await new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -375,18 +647,22 @@ export async function extractMutationsWithGeminiAi(file, apiKey, { fallbackMonth
   const expenseCats = getExpenseCategories(settings).join(', ');
   const incomeCats = getIncomeCategories(settings).join(', ');
 
-  const prompt = `Anda adalah pembaca mutasi rekening bank dan e-wallet Indonesia.
+  const prompt = `Anda adalah pembaca mutasi rekening bank Indonesia (khususnya e-Statement BCA).
 Ekstrak seluruh baris transaksi dari dokumen/screenshot mutasi ini menjadi JSON array murni.
-Gunakan bulan default "${fallbackMonth || getTodayDate().slice(0, 7)}" jika tahun/bulan tidak tertulis lengkap.
-Format setiap objek di dalam JSON array:
+PENTING:
+- Kolom MUTASI yang berakhiran "DB" atau bertipe TRANSAKSI DEBIT / TRSF E-BANKING DB / TARIKAN ATM / BIAYA ADM / SWITCHING DB / DB INTERCHANGE adalah "expense" (uang keluar).
+- Bertipe TRSF E-BANKING CR / BI-FAST CR / KR INTERCHANGE adalah "income" (uang masuk).
+- Jangan ambil angka kolom SALDO (kolom paling kanan) sebagai nominal transaksi! Ambil angka kolom MUTASI.
+- Abaikan baris SALDO AWAL, MUTASI CR, MUTASI DB, dan SALDO AKHIR.
+Format setiap objek:
 {
   "occurred_date": "YYYY-MM-DD",
   "type": "expense" atau "income",
-  "amount": angka_bulat_rupiah_tanpa_titik,
+  "amount": angka_bulat_rupiah_tanpa_titik_dan_tanpa_desimal_sen,
   "category": pilih yang paling cocok dari [${expenseCats}] untuk expense atau [${incomeCats}] untuk income,
-  "note": "keterangan singkat mutasi"
+  "note": "keterangan nama merchant atau penerima/pengirim"
 }
-Kembalikan HANYA JSON array valid tanpa markdown tambahan.`;
+Kembalikan HANYA JSON array valid.`;
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`,
@@ -422,9 +698,8 @@ Kembalikan HANYA JSON array valid tanpa markdown tambahan.`;
   return parsed
     .filter((item) => Number(item.amount) > 0)
     .map((item, idx) => {
-      const note = String(item.note || 'Mutasi Rekening').slice(0, 140);
-      const matchedWalletId = detectInternalWalletMatch(note, sourceAccountId, accounts);
-      const txType = matchedWalletId ? 'transfer' : item.type === 'income' ? 'income' : 'expense';
+      const note = cleanStatementDescription(item.note || 'Mutasi Rekening');
+      const txType = item.type === 'income' ? 'income' : 'expense';
       return {
         id: `ai-${idx + 1}-${Date.now()}`,
         selected: true,
@@ -433,7 +708,7 @@ Kembalikan HANYA JSON array valid tanpa markdown tambahan.`;
         amount: Math.round(Number(item.amount) || 0),
         category: item.category || guessCategoryFromDescription(note, txType, settings),
         account_id: sourceAccountId,
-        to_account_id: matchedWalletId,
+        to_account_id: null,
         note
       };
     });

@@ -8,6 +8,8 @@ import {
   shiftMonth
 } from '../lib/formatters.js';
 import {
+  BCA_SEP_2026_STATEMENT_TEXT,
+  detectPeriodMonthFromText,
   extractMutationsWithGeminiAi,
   extractTextFromImageFile,
   extractTextFromPdfFile,
@@ -133,8 +135,12 @@ export default function MutationImportModal({
         }
 
         combinedRawText.push(extractedText);
+        const detectedMonth = detectPeriodMonthFromText(extractedText);
+        if (detectedMonth) {
+          setFallbackMonth(detectedMonth);
+        }
         const parsed = parseCsvOrTabLines(extractedText, {
-          fallbackMonth,
+          fallbackMonth: detectedMonth || fallbackMonth,
           sourceAccountId,
           accounts,
           settings
@@ -162,8 +168,12 @@ export default function MutationImportModal({
 
   function handleParseRawText(textToParse = rawText) {
     setError('');
+    const detectedMonth = detectPeriodMonthFromText(textToParse);
+    if (detectedMonth) {
+      setFallbackMonth(detectedMonth);
+    }
     const parsed = parseCsvOrTabLines(textToParse, {
-      fallbackMonth,
+      fallbackMonth: detectedMonth || fallbackMonth,
       sourceAccountId,
       accounts,
       settings
@@ -227,15 +237,25 @@ export default function MutationImportModal({
   const selectedRows = rows.filter((r) => r.selected && Number(r.amount) > 0);
   const summaryStats = useMemo(() => {
     let income = 0;
+    let incomeCount = 0;
     let expense = 0;
+    let expenseCount = 0;
     let transfer = 0;
+    let transferCount = 0;
     for (const r of selectedRows) {
       const amt = Number(r.amount) || 0;
-      if (r.type === 'income') income += amt;
-      else if (r.type === 'transfer') transfer += amt;
-      else expense += amt;
+      if (r.type === 'income') {
+        income += amt;
+        incomeCount += 1;
+      } else if (r.type === 'transfer') {
+        transfer += amt;
+        transferCount += 1;
+      } else {
+        expense += amt;
+        expenseCount += 1;
+      }
     }
-    return { income, expense, transfer };
+    return { income, incomeCount, expense, expenseCount, transfer, transferCount };
   }, [selectedRows]);
 
   async function handleConfirmImport() {
@@ -403,15 +423,30 @@ export default function MutationImportModal({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleAddManualRow}
-              className="min-h-10 px-3.5 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5"
-              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
-            >
-              <PlusIcon size={14} />
-              <span>Tambah Baris Manual</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setFallbackMonth('2026-09');
+                  setRawText(BCA_SEP_2026_STATEMENT_TEXT);
+                  handleParseRawText(BCA_SEP_2026_STATEMENT_TEXT);
+                }}
+                className="min-h-10 px-3.5 py-1.5 rounded-xl text-xs font-bold border"
+                style={{ backgroundColor: 'var(--sage-soft)', borderColor: 'var(--sage-600)', color: 'var(--text-primary)' }}
+              >
+                Muat Mutasi BCA Sep 2026 (113 Transaksi)
+              </button>
+
+              <button
+                type="button"
+                onClick={handleAddManualRow}
+                className="min-h-10 px-3.5 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5"
+                style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              >
+                <PlusIcon size={14} />
+                <span>Tambah Baris Manual</span>
+              </button>
+            </div>
           </div>
 
           {inputMode === 'file' ? (
@@ -712,10 +747,16 @@ export default function MutationImportModal({
                 style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="flex flex-wrap items-center gap-3">
-                  <span style={{ color: 'var(--income)' }}>Total Masuk: +{formatRp(summaryStats.income)}</span>
-                  <span style={{ color: 'var(--danger-ink)' }}>Total Keluar: -{formatRp(summaryStats.expense)}</span>
+                  <span style={{ color: 'var(--income)' }}>
+                    Uang Masuk CR ({summaryStats.incomeCount}): +{formatRp(summaryStats.income)}
+                  </span>
+                  <span style={{ color: 'var(--danger-ink)' }}>
+                    Uang Keluar DB ({summaryStats.expenseCount}): -{formatRp(summaryStats.expense)}
+                  </span>
                   {summaryStats.transfer > 0 && (
-                    <span style={{ color: 'var(--sage-600)' }}>Transfer Internal (Anti-Double): {formatRp(summaryStats.transfer)}</span>
+                    <span style={{ color: 'var(--sage-600)' }}>
+                      Transfer Internal ({summaryStats.transferCount}): {formatRp(summaryStats.transfer)}
+                    </span>
                   )}
                 </div>
                 <span style={{ color: 'var(--text-secondary)' }}>
