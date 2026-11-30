@@ -1,23 +1,11 @@
 import { useState } from 'react';
+import { motion } from 'framer-motion';
 import { formatCompactRp, formatRp } from '../lib/formatters.js';
 
-const DONUT_COLORS = ['#7C5CFC', '#48C9B0', '#D982E6', '#3B82F6', '#F5B041', '#FF6B8B'];
+const DONUT_COLORS = ['#22D3EE', '#EC4899', '#8B5CF6', '#3B82F6', '#10B981', '#F59E0B'];
 
-function buildSmoothPath(points) {
-  if (points.length === 0) return '';
-  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
-  let d = `M ${points[0].x} ${points[0].y}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[i];
-    const p1 = points[i + 1];
-    const cx = (p0.x + p1.x) / 2;
-    d += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
-  }
-  return d;
-}
-
-export function TransactionsAreaChart({ data = [], hideBalances = false }) {
-  const [hoveredIdx, setHoveredIdx] = useState(null);
+export function TransactionReportsBarChart({ data = [], hideBalances = false }) {
+  const [selectedIdx, setSelectedIdx] = useState(null);
 
   if (!data || data.length === 0) {
     return (
@@ -27,160 +15,124 @@ export function TransactionsAreaChart({ data = [], hideBalances = false }) {
     );
   }
 
-  const width = 560;
-  const height = 190;
-  const padLeft = 44;
-  const padRight = 14;
-  const padTop = 18;
-  const padBottom = 28;
-  const plotW = width - padLeft - padRight;
-  const plotH = height - padTop - padBottom;
+  // Pick highest expense or income bar as default highlighted bar
+  let defaultIdx = Math.max(0, data.length - 1);
+  let bestVal = -1;
+  data.forEach((d, idx) => {
+    const total = Number(d.expense || 0) + Number(d.income || 0);
+    if (total > bestVal) {
+      bestVal = total;
+      defaultIdx = idx;
+    }
+  });
 
+  const activeIdx = selectedIdx !== null ? selectedIdx : defaultIdx;
   const maxVal = Math.max(
     1,
-    ...data.map((d) => Math.max(Number(d.income || 0), Number(d.expense || 0)))
+    ...data.map((d) => Math.max(Number(d.expense || 0), Number(d.income || 0)))
   );
 
-  const stepX = data.length > 1 ? plotW / (data.length - 1) : plotW;
-  const incPoints = data.map((d, i) => ({
-    x: padLeft + i * stepX,
-    y: padTop + plotH - (Number(d.income || 0) / maxVal) * plotH,
-    val: Number(d.income || 0),
-    label: d.label
-  }));
-  const expPoints = data.map((d, i) => ({
-    x: padLeft + i * stepX,
-    y: padTop + plotH - (Number(d.expense || 0) / maxVal) * plotH,
-    val: Number(d.expense || 0),
-    label: d.label
-  }));
-
-  const incPath = buildSmoothPath(incPoints);
-  const expPath = buildSmoothPath(expPoints);
-  const incArea = `${incPath} L ${incPoints[incPoints.length - 1].x} ${padTop + plotH} L ${incPoints[0].x} ${padTop + plotH} Z`;
-  const expArea = `${expPath} L ${expPoints[expPoints.length - 1].x} ${padTop + plotH} L ${expPoints[0].x} ${padTop + plotH} Z`;
-
-  const activeIdx = hoveredIdx !== null ? hoveredIdx : Math.max(0, data.length - 1);
-  const activeInc = incPoints[activeIdx];
-  const activeExp = expPoints[activeIdx];
+  const activeItem = data[activeIdx] || data[0];
+  const activeValue = Math.max(Number(activeItem?.expense || 0), Number(activeItem?.income || 0));
 
   return (
-    <div className="relative">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-auto overflow-visible"
-        role="img"
-        aria-label="Grafik tren pemasukan dan pengeluaran"
-      >
-        <defs>
-          <linearGradient id="finityIncGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#7C5CFC" stopOpacity="0.45" />
-            <stop offset="100%" stopColor="#7C5CFC" stopOpacity="0.0" />
-          </linearGradient>
-          <linearGradient id="finityExpGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#48C9B0" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#48C9B0" stopOpacity="0.0" />
-          </linearGradient>
-        </defs>
+    <div className="space-y-3">
+      {/* Interactive Bar Area */}
+      <div className="relative pt-8 pb-1">
+        {/* Y-Axis Guidelines */}
+        <div className="absolute inset-x-0 top-8 bottom-7 flex flex-col justify-between pointer-events-none" aria-hidden="true">
+          {[1, 0.66, 0.33, 0].map((ratio, i) => (
+            <div key={i} className="flex items-center gap-2 w-full">
+              <span className="text-[10px] w-11 text-right tabular-nums shrink-0" style={{ color: 'var(--text-secondary)' }}>
+                {hideBalances ? '•••' : formatCompactRp(Math.round(maxVal * ratio)).replace('Rp ', '')}
+              </span>
+              <span className="flex-1 border-b border-dashed" style={{ borderColor: 'var(--border-subtle)' }} />
+            </div>
+          ))}
+        </div>
 
-        {/* Horizontal dashed grid lines */}
-        {[0, 0.33, 0.66, 1].map((ratio, idx) => {
-          const y = padTop + plotH * (1 - ratio);
-          const tickVal = Math.round(maxVal * ratio);
-          return (
-            <g key={idx}>
-              <line
-                x1={padLeft}
-                y1={y}
-                x2={width - padRight}
-                y2={y}
-                stroke="var(--border-subtle)"
-                strokeDasharray="3 4"
-                strokeWidth="1"
-              />
-              <text
-                x={padLeft - 8}
-                y={y + 3}
-                textAnchor="end"
-                fontSize="10"
-                fill="var(--text-secondary)"
+        {/* Bars */}
+        <div className="relative z-10 pl-13 pr-1 flex items-end justify-between gap-2 sm:gap-3 h-44">
+          {data.map((item, idx) => {
+            const val = Math.max(Number(item.expense || 0), Number(item.income || 0));
+            const heightPct = Math.max(10, Math.round((val / maxVal) * 100));
+            const isActive = idx === activeIdx;
+
+            return (
+              <button
+                key={item.month || idx}
+                type="button"
+                onMouseEnter={() => setSelectedIdx(idx)}
+                onClick={() => setSelectedIdx(idx)}
+                className="flex-1 h-full flex flex-col items-center justify-end group focus:outline-none"
+                aria-label={`${item.label}: Pemasukan ${formatRp(item.income)}, Pengeluaran ${formatRp(item.expense)}`}
               >
-                {hideBalances ? '•••' : formatCompactRp(tickVal).replace('Rp ', '')}
-              </text>
-            </g>
-          );
-        })}
+                <div className="relative w-full max-w-[34px] h-full flex items-end justify-center">
+                  {/* Floating Tooltip Pill above active bar */}
+                  {isActive && (
+                    <motion.div
+                      layoutId="bar-tooltip-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                      className="absolute -top-8 left-1/2 -translate-x-1/2 z-20 px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap border shadow-lg tabular-nums"
+                      style={{
+                        backgroundColor: 'var(--bg-subtle)',
+                        borderColor: '#38BDF8',
+                        color: 'var(--text-primary)'
+                      }}
+                    >
+                      {formatCompactRp(val, { masked: hideBalances })}
+                    </motion.div>
+                  )}
 
-        {/* Area fills */}
-        <path d={incArea} fill="url(#finityIncGrad)" />
-        <path d={expArea} fill="url(#finityExpGrad)" />
+                  {/* Striped Vertical Bar */}
+                  <motion.div
+                    initial={{ height: 0 }}
+                    animate={{ height: `${heightPct}%` }}
+                    transition={{ type: 'spring', stiffness: 260, damping: 24, delay: idx * 0.04 }}
+                    className="relative w-full rounded-t-xl overflow-hidden transition-colors"
+                    style={{
+                      background: isActive
+                        ? 'repeating-linear-gradient(-45deg, #2563EB, #2563EB 5px, #38BDF8 5px, #38BDF8 9px)'
+                        : 'repeating-linear-gradient(-45deg, rgba(148, 163, 184, 0.16), rgba(148, 163, 184, 0.16) 5px, rgba(148, 163, 184, 0.07) 5px, rgba(148, 163, 184, 0.07) 9px)',
+                      boxShadow: isActive ? '0 8px 22px -4px rgba(37, 99, 235, 0.55)' : 'none'
+                    }}
+                  >
+                    {isActive && (
+                      <span
+                        className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white border-2"
+                        style={{ borderColor: '#2563EB' }}
+                      />
+                    )}
+                  </motion.div>
+                </div>
 
-        {/* Lines */}
-        <path d={incPath} fill="none" stroke="#7C5CFC" strokeWidth="2.5" strokeLinecap="round" />
-        <path d={expPath} fill="none" stroke="#48C9B0" strokeWidth="2.2" strokeLinecap="round" />
+                <span
+                  className="mt-2 text-[11px] font-semibold transition-colors"
+                  style={{ color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)' }}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-        {/* Active vertical guide & dots */}
-        {activeInc && (
-          <g>
-            <line
-              x1={activeInc.x}
-              y1={padTop}
-              x2={activeInc.x}
-              y2={padTop + plotH}
-              stroke="var(--border-subtle)"
-              strokeDasharray="3 3"
-              strokeWidth="1"
-            />
-            <circle cx={activeInc.x} cy={activeInc.y} r="5" fill="#7C5CFC" stroke="#FFFFFF" strokeWidth="2" />
-            {activeExp && (
-              <circle cx={activeExp.x} cy={activeExp.y} r="4.5" fill="#48C9B0" stroke="#FFFFFF" strokeWidth="2" />
-            )}
-          </g>
-        )}
-
-        {/* X-axis labels & invisible hover targets */}
-        {data.map((d, i) => {
-          const x = padLeft + i * stepX;
-          return (
-            <g key={d.month || i}>
-              <text
-                x={x}
-                y={height - 6}
-                textAnchor="middle"
-                fontSize="10"
-                fontWeight={activeIdx === i ? '700' : '500'}
-                fill={activeIdx === i ? 'var(--text-primary)' : 'var(--text-secondary)'}
-              >
-                {d.label}
-              </text>
-              <rect
-                x={x - stepX / 2}
-                y={padTop}
-                width={Math.max(20, stepX)}
-                height={plotH + 20}
-                fill="transparent"
-                onMouseEnter={() => setHoveredIdx(i)}
-                onClick={() => setHoveredIdx(i)}
-                style={{ cursor: 'pointer' }}
-              />
-            </g>
-          );
-        })}
-      </svg>
-
-      {/* Active Tooltip Pill */}
-      {activeInc && (
+      {/* Bottom Active Detail Strip */}
+      {activeItem && (
         <div
-          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-[11px] font-semibold tabular-nums border"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-xs font-semibold tabular-nums border"
           style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
         >
-          <span style={{ color: 'var(--text-secondary)' }}>{activeInc.label}</span>
+          <span style={{ color: 'var(--text-secondary)' }}>
+            Periode <strong style={{ color: 'var(--text-primary)' }}>{activeItem.label}</strong>
+          </span>
           <div className="flex items-center gap-3">
-            <span style={{ color: '#8B6EFF' }}>
-              Masuk: {formatRp(activeInc.val, { masked: hideBalances })}
+            <span style={{ color: 'var(--income)' }}>
+              Masuk: {formatRp(activeItem.income || 0, { masked: hideBalances })}
             </span>
-            <span style={{ color: '#48C9B0' }}>
-              Keluar: {formatRp(activeExp?.val || 0, { masked: hideBalances })}
+            <span style={{ color: 'var(--danger-ink)' }}>
+              Keluar: {formatRp(activeItem.expense || 0, { masked: hideBalances })}
             </span>
           </div>
         </div>
@@ -191,8 +143,8 @@ export function TransactionsAreaChart({ data = [], hideBalances = false }) {
 
 export function ExpensesDonutChart({ categories = [], totalExpense = 0, hideBalances = false }) {
   const top = categories.slice(0, 4);
-  const size = 148;
-  const strokeW = 18;
+  const size = 152;
+  const strokeW = 20;
   const r = (size - strokeW) / 2;
   const c = 2 * Math.PI * r;
 
@@ -212,11 +164,11 @@ export function ExpensesDonutChart({ categories = [], totalExpense = 0, hideBala
           />
           {top.map((item, idx) => {
             const pct = totalExpense > 0 ? Number(item.spent || 0) / totalExpense : 0;
-            const dash = Math.max(0, pct * c - 4);
+            const dash = Math.max(0, pct * c - 5);
             const offset = -cumulative * c;
             cumulative += pct;
             return (
-              <circle
+              <motion.circle
                 key={item.category}
                 cx={size / 2}
                 cy={size / 2}
@@ -225,7 +177,9 @@ export function ExpensesDonutChart({ categories = [], totalExpense = 0, hideBala
                 stroke={DONUT_COLORS[idx % DONUT_COLORS.length]}
                 strokeWidth={strokeW}
                 strokeDasharray={`${dash} ${c}`}
-                strokeDashoffset={offset}
+                initial={{ strokeDashoffset: c }}
+                animate={{ strokeDashoffset: offset }}
+                transition={{ type: 'spring', stiffness: 120, damping: 20, delay: idx * 0.08 }}
                 strokeLinecap="round"
               />
             );
@@ -245,13 +199,18 @@ export function ExpensesDonutChart({ categories = [], totalExpense = 0, hideBala
       {top.length > 0 ? (
         <div className="w-full grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
           {top.map((item, idx) => (
-            <div key={item.category} className="flex items-center gap-2 min-w-0">
-              <span
-                className="w-2.5 h-2.5 rounded-full shrink-0"
-                style={{ backgroundColor: DONUT_COLORS[idx % DONUT_COLORS.length] }}
-              />
-              <span className="truncate font-medium" style={{ color: 'var(--text-secondary)' }}>
-                {item.category}
+            <div key={item.category} className="flex items-center justify-between gap-1.5 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: DONUT_COLORS[idx % DONUT_COLORS.length] }}
+                />
+                <span className="truncate font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  {item.category}
+                </span>
+              </div>
+              <span className="font-bold tabular-nums shrink-0" style={{ color: 'var(--text-primary)' }}>
+                {item.percent}%
               </span>
             </div>
           ))}
@@ -265,7 +224,7 @@ export function ExpensesDonutChart({ categories = [], totalExpense = 0, hideBala
   );
 }
 
-export function CircularGoalRing({ percent = 0, color = '#7C5CFC', size = 44 }) {
+export function CircularGoalRing({ percent = 0, color = '#2563EB', size = 44 }) {
   const strokeW = 4.5;
   const r = (size - strokeW) / 2;
   const c = 2 * Math.PI * r;
@@ -276,7 +235,7 @@ export function CircularGoalRing({ percent = 0, color = '#7C5CFC', size = 44 }) 
     <div className="relative flex items-center justify-center shrink-0" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--gauge-track)" strokeWidth={strokeW} />
-        <circle
+        <motion.circle
           cx={size / 2}
           cy={size / 2}
           r={r}
@@ -284,7 +243,9 @@ export function CircularGoalRing({ percent = 0, color = '#7C5CFC', size = 44 }) 
           stroke={color}
           strokeWidth={strokeW}
           strokeDasharray={c}
-          strokeDashoffset={offset}
+          initial={{ strokeDashoffset: c }}
+          animate={{ strokeDashoffset: offset }}
+          transition={{ type: 'spring', stiffness: 140, damping: 22 }}
           strokeLinecap="round"
         />
       </svg>
