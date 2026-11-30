@@ -92,7 +92,7 @@ export default function AppShell({
                       transition={{ type: 'spring', stiffness: 420, damping: 30 }}
                       className="absolute inset-0 rounded-full"
                       style={{
-                        background: 'linear-gradient(135deg, #2563EB 0%, #38BDF8 100%)',
+                        background: 'linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%)',
                         boxShadow: '0 6px 18px -4px rgba(37, 99, 235, 0.55)'
                       }}
                       aria-hidden="true"
@@ -152,7 +152,7 @@ export default function AppShell({
               onClick={() => onOpenQuickLog('expense')}
               className="min-h-10 px-4 rounded-full text-xs font-bold text-white flex items-center gap-1.5"
               style={{
-                background: 'linear-gradient(135deg, #2563EB 0%, #38BDF8 100%)',
+                background: 'linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%)',
                 boxShadow: '0 6px 18px -4px rgba(37, 99, 235, 0.5)'
               }}
             >
@@ -220,7 +220,7 @@ export default function AppShell({
                     transition={{ type: 'spring', stiffness: 420, damping: 30 }}
                     className="absolute inset-0 rounded-full"
                     style={{
-                      background: 'linear-gradient(135deg, #2563EB 0%, #38BDF8 100%)',
+                      background: 'linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%)',
                       boxShadow: '0 4px 14px -2px rgba(37, 99, 235, 0.5)'
                     }}
                     aria-hidden="true"

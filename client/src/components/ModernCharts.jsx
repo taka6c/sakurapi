@@ -64,7 +64,7 @@ export function TransactionReportsBarChart({ data = [], hideBalances = false }) 
                 type="button"
                 onMouseEnter={() => setSelectedIdx(idx)}
                 onClick={() => setSelectedIdx(idx)}
-                className="flex-1 h-full flex flex-col items-center justify-end group focus:outline-none"
+                className="flex-1 h-full flex flex-col items-center justify-end group rounded-xl"
                 aria-label={`${item.label}: Pemasukan ${formatRp(item.income)}, Pengeluaran ${formatRp(item.expense)}`}
               >
                 <div className="relative w-full max-w-[34px] h-full flex items-end justify-center">
