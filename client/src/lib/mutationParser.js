@@ -166,19 +166,34 @@ export function guessCategoryFromDescription(desc = '', type = 'expense', settin
   if (/(BFI FINANCE|FIF|ADIRA|BAF|WOM|OTO|ACC|FINANCE|LEASING|CICILAN|ANGSURAN|KPR|KREDIT|PAYLATER|SPAYLATER|GOPAYLATER|KREDIVO|AKULAKU|HOME CREDIT)/.test(upper)) {
     return 'Cicilan & Leasing';
   }
+  if (/(ROKOK|SAMPOERNA|GUDANG GARAM|DJARUM|SURYA|MARLBORO|ESSE|DUNHILL|LA BOLD|CAMEL|MAGNUM|JUUL|VAPE|LIQUID|POD|RELX|FOOM)/.test(upper)) {
+    return 'Rokok & Vape';
+  }
+  if (/(BENSIN|PERTAMINA|PERTALITE|PERTAMAX|SOLAR|DEXLITE|SPBU|SHELL|BP AKR|VIVO|BBM|ISI BBM)/.test(upper)) {
+    return 'Bensin & BBM';
+  }
+  if (/(NGOPI|KOPI|COFFEE|CAFE|FORE COFFE|KENANGAN|JANJI JIWA|STARBUCKS|TOMORO|POINT COFFEE|TUKU|SECOND CUP|WARKOP|ES TEH|BOBA|MIXUE|JAJAN|SNACK|PUKIS|ROTI'O|ROTI O|DIMSUM|DAKOCI|KREZZWAFA)/.test(upper)) {
+    return 'Ngopi & Jajan';
+  }
+  if (/(PARKIR|TOL|ETOLL|E-TOLL|FLAZZ|EMONEY|BRIZZI|JASA MARGA)/.test(upper)) {
+    return 'Parkir & Tol';
+  }
+  if (/(PULSA|KUOTA|PAKET DATA|TELKOMSEL|INDOSAT|XL AXIATA|AXIS|TRI|SMARTFREN|BY\.U|IM3)/.test(upper)) {
+    return 'Pulsa & Kuota';
+  }
   if (/(KONTRAKAN|SEWA|KOS|KOST|APARTEMEN|IPL|HUNIAN)/.test(upper)) {
     return 'Rumah & Sewa';
   }
-  if (/(PLN|LISTRIK|TOKEN|PDAM|AIR|INDIHOME|BIZNET|FIRST MEDIA|MYREPUBLIC|TELKOM|TELKOMSEL|XL|INDOSAT|SMARTFREN|PULSA|PAKET DATA|BPJS|ASURANSI|PAJAK|BIAYA ADM|BIAYA KARTU|BAYAR2\.COM|FEE TRF)/.test(upper)) {
+  if (/(PLN|LISTRIK|TOKEN|PDAM|AIR|INDIHOME|BIZNET|FIRST MEDIA|MYREPUBLIC|TELKOM|BPJS|ASURANSI|PAJAK|BIAYA ADM|BIAYA KARTU|BAYAR2\.COM|FEE TRF)/.test(upper)) {
     return 'Tagihan & Listrik';
   }
-  if (/(GOFOOD|GRABFOOD|SHOPEEFOOD|RESTO|RESTORAN|CAFE|COFFEE|KOPI|FORE COFFE|WARKOP|WARUNG|WARTEG|PADANG|AMPERA|MCD|KFC|HOKBEN|STARBUCKS|KENANGAN|JANJI JIWA|BAKMI|MIE |RAMEN|SOTO|GULTIK|NASI|DIMSUM|DAKOCI|ROTI'O|ROTI O|PUKIS|MADURA SEM|IKKUDO|SECOND CUP|LAWSON|KEDAI|MAKAN|MINUM|KULINER|KREZZWAFA)/.test(upper)) {
+  if (/(GOFOOD|GRABFOOD|SHOPEEFOOD|RESTO|RESTORAN|WARUNG|WARTEG|PADANG|AMPERA|MCD|KFC|HOKBEN|BAKMI|MIE |RAMEN|SOTO|GULTIK|NASI|MADURA SEM|IKKUDO|KEDAI|MAKAN|MINUM|KULINER)/.test(upper)) {
     return 'Makan & Minum';
   }
-  if (/(GOJEK|GORIDE|GOCAR|GRAB|MAXIM|BLUEBIRD|PERTAMINA|SPBU|SHELL|BP AKR|VIVO|BENSIN|BBM|PARKIR|TOL|ETOLL|FLAZZ|EMONEY|BRIZZI|KAI|KERETA|TIKET KERETA|MRT|LRT|TRANSJAKARTA|TRAVELOKA)/.test(upper)) {
+  if (/(GOJEK|GORIDE|GOCAR|GRAB|MAXIM|BLUEBIRD|KAI|KERETA|TIKET KERETA|MRT|LRT|TRANSJAKARTA|TRAVELOKA)/.test(upper)) {
     return 'Transportasi';
   }
-  if (/(INDOMARET|IDM INDOMA|ALFAMART|ALFAMIDI|SUPERINDO|HYPERMART|TRANSMART|TOKOPEDIA|TOKOPED|SHOPEE|LAZADA|TIKTOK|BLIBLI|MR\.D\.I\.Y|ACE HARDWARE|IKEA|MINISO|UNICLO|CARNIVAL|FISHSOCKS|BELANJA|MARKET|MALL)/.test(upper)) {
+  if (/(INDOMARET|IDM INDOMA|ALFAMART|ALFAMIDI|SUPERINDO|HYPERMART|TRANSMART|TOKOPEDIA|TOKOPED|SHOPEE|LAZADA|TIKTOK|BLIBLI|MR\.D\.I\.Y|ACE HARDWARE|IKEA|MINISO|UNICLO|CARNIVAL|FISHSOCKS|LAWSON|BELANJA|MARKET|MALL)/.test(upper)) {
     return 'Belanja Harian';
   }
   if (/(APOTEK|KIMIA FARMA|K24|GUARDIAN|WATSONS|RS |RUMAH SAKIT|KLINIK|DOKTER|HALODOC|OBAT|LAB|GIGI)/.test(upper)) {
@@ -712,4 +727,145 @@ Kembalikan HANYA JSON array valid.`;
         note
       };
     });
+}
+
+// Parse Indonesian retail/SPBU/cafe receipt OCR text into a single structured transaction
+export function parseReceiptText(rawText = '', settings = {}) {
+  const lines = String(rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) {
+    return { amount: 0, occurred_date: getTodayDate(), category: 'Belanja Harian', note: '', rawText: '' };
+  }
+
+  // 1. Detect merchant from top lines or known Indonesian brands
+  const fullUpper = lines.join(' ').toUpperCase();
+  const knownBrands = [
+    ['INDOMARET', 'Indomaret'],
+    ['ALFAMART', 'Alfamart'],
+    ['ALFAMIDI', 'Alfamidi'],
+    ['PERTAMINA', 'SPBU Pertamina'],
+    ['SHELL', 'SPBU Shell'],
+    ['SUPERINDO', 'Superindo'],
+    ['FORE COFFEE', 'Fore Coffee'],
+    ['KOPI KENANGAN', 'Kopi Kenangan'],
+    ['TOMORO', 'Tomoro Coffee'],
+    ['STARBUCKS', 'Starbucks'],
+    ['JANJI JIWA', 'Janji Jiwa'],
+    ['MIXUE', 'Mixue'],
+    ['LAWSON', 'Lawson'],
+    ['WARTEG', 'Warteg'],
+    ['MCDONALD', 'McDonald'],
+    ['KFC', 'KFC'],
+    ['HOKBEN', 'HokBen'],
+    ['SOLARIA', 'Solaria']
+  ];
+  let merchant = '';
+  for (const [key, label] of knownBrands) {
+    if (fullUpper.includes(key)) {
+      merchant = label;
+      break;
+    }
+  }
+  if (!merchant) {
+    const firstValid = lines.find((l) => /[A-Za-z]{3,}/.test(l) && !/^(JL\.|JALAN|NPWP|TELP|NO\.|STRUK|RECEIPT|TGL|DATE)/i.test(l));
+    merchant = (firstValid || 'Struk Belanja').slice(0, 48);
+  }
+
+  // 2. Detect date
+  let occurredDate = getTodayDate();
+  for (const line of lines) {
+    const d = extractDateFromLine(line);
+    if (d?.date) {
+      occurredDate = d.date;
+      break;
+    }
+  }
+
+  // 3. Detect total amount: prioritize lines containing TOTAL / GRAND TOTAL / BAYAR / TUNAI / QRIS
+  const moneyPattern = /(?:Rp\.?\s*)?\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?\b|\b\d{4,9}\b/gi;
+  let totalAmount = 0;
+
+  const totalLinePriority = lines.filter((l) =>
+    /\b(GRAND\s*TOTAL|TOTAL\s*BAYAR|TOTAL\s*BELANJA|TOTAL|TAGIHAN|QRIS|DEBIT|TUNAI|CASH|BAYAR)\b/i.test(l) &&
+    !/\b(KEMBALI|KEMBALIAN|CHANGE|DISKON|HEMAT|PPN|PAJAK|QTY|ITEM)\b/i.test(l)
+  );
+
+  for (const line of totalLinePriority.reverse()) {
+    const matches = [...line.matchAll(moneyPattern)]
+      .map((m) => parseIndonesianAmount(m[0]))
+      .filter((n) => n >= 500 && n <= 100_000_000);
+    if (matches.length > 0) {
+      totalAmount = Math.max(...matches);
+      break;
+    }
+  }
+
+  // Fallback: largest reasonable money amount on the receipt (excluding phone numbers / NPWP > 50jt)
+  if (totalAmount <= 0) {
+    const allAmounts = [...lines.join(' ').matchAll(/\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?\b/g)]
+      .map((m) => parseIndonesianAmount(m[0]))
+      .filter((n) => n >= 1000 && n <= 50_000_000);
+    if (allAmounts.length > 0) {
+      totalAmount = Math.max(...allAmounts);
+    }
+  }
+
+  const category = guessCategoryFromDescription(`${merchant} ${fullUpper}`, 'expense', settings);
+
+  return {
+    amount: totalAmount,
+    occurred_date: occurredDate,
+    category,
+    note: merchant,
+    rawText: lines.join('\n')
+  };
+}
+
+export async function scanReceiptImage(file, { apiKey = '', settings = {}, onProgress } = {}) {
+  if (!file) throw new Error('Pilih foto struk terlebih dahulu.');
+
+  if (apiKey && apiKey.trim()) {
+    if (onProgress) onProgress('Membaca struk pembelanjaan dengan Gemini AI Vision...');
+    const base64Data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    const expenseCats = getExpenseCategories(settings).join(', ');
+    const prompt = `Baca struk pembelanjaan Indonesia ini dan kembalikan JSON object murni:
+{
+  "amount": total_bayar_rupiah_angka_bulat,
+  "occurred_date": "YYYY-MM-DD",
+  "category": pilih satu yang paling sesuai dari [${expenseCats}],
+  "note": "Nama toko/merchant + ringkasan barang utama (contoh: Indomaret - Rokok & Kopi, atau SPBU Pertamina - Pertamax)"
+}`;
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: file.type || 'image/jpeg', data: base64Data } }] }],
+          generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+        })
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error?.message || 'Gagal membaca struk.');
+    const raw = (data.candidates?.[0]?.content?.parts?.[0]?.text || '{}').replace(/^```json\s*|\s*```$/g, '').trim();
+    const obj = JSON.parse(raw);
+    return {
+      amount: Math.round(Number(obj.amount) || 0),
+      occurred_date: /^\d{4}-\d{2}-\d{2}$/.test(obj.occurred_date) ? obj.occurred_date : getTodayDate(),
+      category: obj.category || guessCategoryFromDescription(obj.note || '', 'expense', settings),
+      note: String(obj.note || 'Struk Belanja').slice(0, 120)
+    };
+  }
+
+  const ocrText = await extractTextFromImageFile(file, onProgress);
+  return parseReceiptText(ocrText, settings);
 }

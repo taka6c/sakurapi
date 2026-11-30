@@ -77,6 +77,11 @@ export function formatTimeShort(isoStr) {
 
 export const EXPENSE_CATEGORIES = [
   'Makan & Minum',
+  'Ngopi & Jajan',
+  'Bensin & BBM',
+  'Rokok & Vape',
+  'Parkir & Tol',
+  'Pulsa & Kuota',
   'Transportasi',
   'Cicilan & Leasing',
   'Belanja Harian',

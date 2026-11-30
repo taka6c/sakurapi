@@ -4,7 +4,6 @@ import WalletPocket from '../components/WalletPocket.jsx';
 import { EmptyState } from '../components/StateViews.jsx';
 import {
   ArrowDownIcon,
-  ArrowUpIcon,
   CategoryBadgeGlyph,
   ChevronRightIcon,
   EyeIcon,
@@ -13,7 +12,11 @@ import {
   PlusIcon,
   TransferIcon
 } from '../components/Icons.jsx';
-import { ExpensesDonutChart, TransactionReportsBarChart } from '../components/ModernCharts.jsx';
+import {
+  CircularGoalRing,
+  ExpensesDonutChart,
+  TransactionReportsBarChart
+} from '../components/ModernCharts.jsx';
 import AnimatedNumber from '../components/AnimatedNumber.jsx';
 import { formatCompactRp, formatDateIndo, formatRp, formatTimeShort } from '../lib/formatters.js';
 
@@ -23,29 +26,13 @@ function formatTxAccountBadge(name, owner) {
   return name.toLowerCase().includes(owner.toLowerCase()) ? name : `${name} (${owner})`;
 }
 
-const CONTAINER_VARIANTS = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: { staggerChildren: 0.05 }
-  }
-};
-
-const ITEM_VARIANTS = {
-  hidden: { opacity: 0, y: 12 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: { type: 'spring', stiffness: 320, damping: 26 }
-  }
-};
-
 export default function WalletPage({
   accounts,
   accountSummary,
   transactions,
   dailyBudget,
   insights,
+  goalsData,
   settings,
   hideBalances,
   onToggleHide,
@@ -80,6 +67,16 @@ export default function WalletPage({
       .slice(0, 6);
   }, [transactions, activeOwner, searchQuery]);
 
+  const groupedRecentTx = useMemo(() => {
+    const map = new Map();
+    for (const tx of filteredRecentTx) {
+      const key = tx.occurred_date || 'Lainnya';
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(tx);
+    }
+    return Array.from(map.entries());
+  }, [filteredRecentTx]);
+
   const cashTotal = useMemo(
     () =>
       accounts
@@ -88,38 +85,51 @@ export default function WalletPage({
     [accounts]
   );
 
+  // Real Financial Health Score (0-100) computed from real savings rate, net worth, and daily limit
+  const healthScore = useMemo(() => {
+    let score = 50;
+    const sr = Number(insights?.savingsRate || 0);
+    if (sr >= 20) score += 25;
+    else if (sr > 0) score += 15;
+    else if (sr < 0) score -= 20;
+    if (Number(accountSummary.netWorth || 0) > 0) score += 15;
+    const dp = Number(dailyBudget?.percent || 0);
+    if (dailyBudget?.limit > 0 && dp <= 100) score += 10;
+    else if (dailyBudget?.limit > 0 && dp > 100) score -= 15;
+    return Math.min(100, Math.max(0, score));
+  }, [insights, accountSummary.netWorth, dailyBudget]);
+
+  const activeGoals = (goalsData?.goals || []).filter((g) => g.status === 'active').slice(0, 2);
   const dailyPercent = Math.min(100, Math.max(0, Number(dailyBudget?.percent || 0)));
-  const dailySegments = 10;
-  const filledSegments = Math.round((dailyPercent / 100) * dailySegments);
 
   return (
     <motion.div
-      variants={CONTAINER_VARIANTS}
-      initial="hidden"
-      animate="visible"
-      className="space-y-5"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
+      className="space-y-4"
     >
-      {/* Top Header Bar: Title + Search Input + Quick Actions */}
-      <motion.div variants={ITEM_VARIANTS} className="flex flex-wrap items-center justify-between gap-3">
+      {/* Compact Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl tracking-tight" style={{ color: 'var(--text-primary)' }}>
-            Beranda
+          <h1 className="font-display font-bold text-xl sm:text-2xl tracking-tight" style={{ color: 'var(--text-primary)' }}>
+            Ringkasan Keuangan
           </h1>
-          <p className="text-xs sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
-            Keuangan pribadi &amp; pasangan ({settings?.profile_name || 'Taka & Salsa'})
+          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            {settings?.profile_name || 'Taka & Salsa'} | Saldo, arus kas, dan mutasi harian
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 sm:flex-initial justify-end">
-          <div className="relative min-w-[200px] sm:w-64">
-            <label htmlFor="dash-search" className="sr-only">Cari transaksi atau dompet</label>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-44 sm:w-56">
+            <label htmlFor="dash-search" className="sr-only">Cari transaksi</label>
             <input
               id="dash-search"
               type="search"
-              placeholder="Cari di sini..."
+              placeholder="Cari transaksi..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full min-h-10 pl-3.5 pr-3 rounded-full border text-xs sm:text-sm"
+              className="w-full min-h-9 px-3 rounded-xl border text-xs"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 borderColor: 'var(--border-subtle)',
@@ -128,274 +138,317 @@ export default function WalletPage({
             />
           </div>
 
-          <motion.button
+          <button
             type="button"
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.96 }}
             onClick={onToggleHide}
             aria-label={hideBalances ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
-            className="min-w-10 min-h-10 px-3 rounded-full border flex items-center justify-center"
+            className="min-w-9 min-h-9 px-2.5 rounded-xl border flex items-center justify-center"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
-              color: 'var(--text-primary)'
+              color: 'var(--text-secondary)'
             }}
           >
-            {hideBalances ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
-          </motion.button>
+            {hideBalances ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenQuickLog('expense')}
+            className="min-h-9 px-3.5 rounded-xl text-xs font-bold text-white flex items-center gap-1.5"
+            style={{ backgroundColor: 'var(--sage-btn)' }}
+          >
+            <PlusIcon size={14} />
+            <span>Scan Struk / Catat</span>
+          </button>
         </div>
-      </motion.div>
+      </div>
 
-      {/* Paycent 12-Column Grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* LEFT 8 COLUMNS: 3 KPI Cards + Transaction Reports Bar Chart + Recent Transactions */}
-        <div className="xl:col-span-8 space-y-5">
-          {/* Row 1: 3 KPI Cards (Total Balance, Debit/Pengeluaran, Credit/Pemasukan) */}
-          <motion.div variants={ITEM_VARIANTS} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {/* KPI 1: Total Balance (Electric Blue Glow) */}
-            <motion.div
-              whileHover={{ y: -3 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-              className="relative overflow-hidden rounded-3xl p-4 sm:p-5 border"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'rgba(56, 189, 248, 0.35)',
-                boxShadow: 'var(--shadow-lift)'
-              }}
-            >
-              <div
-                className="absolute -right-6 -bottom-6 w-24 h-24 rounded-full opacity-20 pointer-events-none"
-                style={{ background: 'radial-gradient(circle, #38BDF8 0%, transparent 70%)' }}
-                aria-hidden="true"
-              />
-              <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                Total Saldo
-              </span>
-              <p className="font-display font-bold text-xl sm:text-2xl tabular-nums mt-1.5 truncate" style={{ color: 'var(--text-primary)' }}>
-                <AnimatedNumber value={accountSummary.netWorth} masked={hideBalances} />
-              </p>
-              <p className="text-[11px] font-semibold mt-1.5 tabular-nums" style={{ color: '#38BDF8' }}>
-                Cash tunai: {formatCompactRp(cashTotal, { masked: hideBalances })}
-              </p>
-            </motion.div>
+      {/* Compact 6-Card KPI Strip (Clean Matte FinanceFlow Style) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div
+          className="rounded-2xl p-3.5 border"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>TOTAL SALDO</p>
+          <p className="font-display font-bold text-base sm:text-lg tabular-nums mt-1 truncate" style={{ color: 'var(--text-primary)' }}>
+            <AnimatedNumber value={accountSummary.netWorth} masked={hideBalances} />
+          </p>
+        </div>
 
-            {/* KPI 2: Debit / Pengeluaran (Rose Glow) */}
-            <motion.div
-              whileHover={{ y: -3 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-              className="relative overflow-hidden rounded-3xl p-4 sm:p-5 border"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'rgba(244, 63, 94, 0.28)',
-                boxShadow: 'var(--shadow-lift)'
-              }}
-            >
-              <div
-                className="absolute -right-6 -bottom-6 w-24 h-24 rounded-full opacity-20 pointer-events-none"
-                style={{ background: 'radial-gradient(circle, #F43F5E 0%, transparent 70%)' }}
-                aria-hidden="true"
-              />
-              <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                Pengeluaran (Debit)
-              </span>
-              <p className="font-display font-bold text-xl sm:text-2xl tabular-nums mt-1.5 truncate" style={{ color: 'var(--text-primary)' }}>
-                <AnimatedNumber value={insights?.monthExpense || 0} masked={hideBalances} />
-              </p>
-              <p className="text-[11px] font-semibold mt-1.5 tabular-nums" style={{ color: 'var(--danger-ink)' }}>
-                Rata-rata {formatCompactRp(insights?.avgDailyExpense || 0, { masked: hideBalances })}/hari
-              </p>
-            </motion.div>
+        <div
+          className="rounded-2xl p-3.5 border"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>PEMASUKAN</p>
+          <p className="font-display font-bold text-base sm:text-lg tabular-nums mt-1 truncate" style={{ color: 'var(--income)' }}>
+            <AnimatedNumber value={insights?.monthIncome || 0} masked={hideBalances} />
+          </p>
+        </div>
 
-            {/* KPI 3: Credit / Pemasukan (Emerald Glow) */}
-            <motion.div
-              whileHover={{ y: -3 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-              className="relative overflow-hidden rounded-3xl p-4 sm:p-5 border"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'rgba(16, 185, 129, 0.28)',
-                boxShadow: 'var(--shadow-lift)'
-              }}
-            >
-              <div
-                className="absolute -right-6 -bottom-6 w-24 h-24 rounded-full opacity-20 pointer-events-none"
-                style={{ background: 'radial-gradient(circle, #10B981 0%, transparent 70%)' }}
-                aria-hidden="true"
-              />
-              <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                Pemasukan (Credit)
-              </span>
-              <p className="font-display font-bold text-xl sm:text-2xl tabular-nums mt-1.5 truncate" style={{ color: 'var(--text-primary)' }}>
-                <AnimatedNumber value={insights?.monthIncome || 0} masked={hideBalances} />
-              </p>
-              <p className="text-[11px] font-semibold mt-1.5 tabular-nums" style={{ color: 'var(--income)' }}>
-                Rasio Tabung: {insights?.savingsRate || 0}%
-              </p>
-            </motion.div>
-          </motion.div>
+        <div
+          className="rounded-2xl p-3.5 border"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>PENGELUARAN</p>
+          <p className="font-display font-bold text-base sm:text-lg tabular-nums mt-1 truncate" style={{ color: 'var(--danger-ink)' }}>
+            <AnimatedNumber value={insights?.monthExpense || 0} masked={hideBalances} />
+          </p>
+        </div>
 
-          {/* Row 2: Transaction Reports Striped Bar Chart */}
-          <motion.section
-            variants={ITEM_VARIANTS}
-            aria-label="Laporan transaksi bulanan"
-            className="rounded-3xl p-5 border"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              boxShadow: 'var(--shadow-lift)'
-            }}
+        <div
+          className="rounded-2xl p-3.5 border"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>RASIO TABUNGAN</p>
+          <p
+            className="font-display font-bold text-base sm:text-lg tabular-nums mt-1"
+            style={{ color: (insights?.savingsRate || 0) >= 0 ? 'var(--income)' : 'var(--danger-ink)' }}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <div>
-                <h2 className="font-display font-bold text-base sm:text-lg" style={{ color: 'var(--text-primary)' }}>
-                  Laporan Transaksi
+            {insights?.savingsRate || 0}%
+          </p>
+        </div>
+
+        <div
+          className="rounded-2xl p-3.5 border"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>CASH DIPEGANG</p>
+          <p className="font-display font-bold text-base sm:text-lg tabular-nums mt-1 truncate" style={{ color: 'var(--text-primary)' }}>
+            {formatCompactRp(cashTotal, { masked: hideBalances })}
+          </p>
+        </div>
+
+        <div
+          className="rounded-2xl p-3.5 border flex items-center justify-between gap-2"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div>
+            <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>STATUS</p>
+            <p
+              className="text-xs font-bold mt-1"
+              style={{ color: healthScore >= 70 ? 'var(--income)' : healthScore >= 45 ? 'var(--warning-ink)' : 'var(--danger-ink)' }}
+            >
+              {healthScore >= 70 ? 'Sehat' : healthScore >= 45 ? 'Waspada' : 'Kritis'}
+            </p>
+          </div>
+          <CircularGoalRing
+            percent={healthScore}
+            size={40}
+            color={healthScore >= 70 ? '#10B981' : healthScore >= 45 ? '#F59E0B' : '#F43F5E'}
+          />
+        </div>
+      </div>
+
+      {/* Main Clean 12-Column Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        {/* LEFT 8 COLUMNS: Cashflow Chart + Donut + Target + Grouped Transactions */}
+        <div className="xl:col-span-8 space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Arus Kas Chart */}
+            <section
+              aria-label="Tren arus kas bulanan"
+              className="lg:col-span-7 rounded-2xl p-4 sm:p-5 border"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <h2 className="font-display font-bold text-sm sm:text-base" style={{ color: 'var(--text-primary)' }}>
+                  Arus Kas Bulanan
                 </h2>
-                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  Grafik pergerakan transaksi 6 bulan terakhir (klik atau sentuh batang untuk detail)
-                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('insights')}
+                  className="text-xs font-semibold"
+                  style={{ color: 'var(--sage-600)' }}
+                >
+                  Lihat Semua
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('insights')}
-                className="min-h-9 px-3 py-1 rounded-xl text-xs font-bold border"
-                style={{
-                  backgroundColor: 'var(--bg-subtle)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)'
-                }}
+              <TransactionReportsBarChart data={insights?.cashflow6m || []} hideBalances={hideBalances} />
+            </section>
+
+            {/* Rincian Pengeluaran + Progres Target */}
+            <div className="lg:col-span-5 space-y-4">
+              <section
+                aria-label="Rincian pengeluaran"
+                className="rounded-2xl p-4 sm:p-5 border"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
               >
-                Analisa Tahunan
-              </button>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h2 className="font-display font-bold text-sm sm:text-base" style={{ color: 'var(--text-primary)' }}>
+                    Rincian Pengeluaran
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('insights')}
+                    className="text-xs font-semibold"
+                    style={{ color: 'var(--sage-600)' }}
+                  >
+                    Detail
+                  </button>
+                </div>
+                <ExpensesDonutChart
+                  categories={insights?.categoryBreakdown || []}
+                  totalExpense={insights?.monthExpense || 0}
+                  hideBalances={hideBalances}
+                />
+              </section>
+
+              <section
+                aria-label="Progres target tabungan"
+                className="rounded-2xl p-4 border space-y-2.5"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display font-bold text-sm" style={{ color: 'var(--text-primary)' }}>
+                    Progres Target
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('goals')}
+                    className="text-xs font-semibold"
+                    style={{ color: 'var(--sage-600)' }}
+                  >
+                    Lihat Semua
+                  </button>
+                </div>
+
+                {activeGoals.length === 0 ? (
+                  <p className="text-xs py-1" style={{ color: 'var(--text-secondary)' }}>
+                    Belum ada target tabungan aktif.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {activeGoals.map((g) => (
+                      <div key={g.id} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs font-semibold">
+                          <span className="truncate" style={{ color: 'var(--text-primary)' }}>{g.name}</span>
+                          <span className="tabular-nums" style={{ color: 'var(--sage-600)' }}>{g.percent}%</span>
+                        </div>
+                        <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--gauge-track)' }}>
+                          <div
+                            className="h-full rounded-full"
+                            style={{ width: `${Math.min(100, g.percent)}%`, backgroundColor: 'var(--sage-btn)' }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
+          </div>
 
-            <TransactionReportsBarChart data={insights?.cashflow6m || []} hideBalances={hideBalances} />
-          </motion.section>
-
-          {/* Row 3: Recent Transactions Table */}
-          <motion.section
-            variants={ITEM_VARIANTS}
-            aria-label="Transaksi terbaru"
-            className="rounded-3xl p-5 border"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              boxShadow: 'var(--shadow-lift)'
-            }}
+          {/* Clean Grouped Transactions List (Screenshot 2 Mobile Style) */}
+          <section
+            aria-label="Transaksi terakhir"
+            className="rounded-2xl p-4 sm:p-5 border"
+            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
           >
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <h2 className="font-display font-bold text-base sm:text-lg" style={{ color: 'var(--text-primary)' }}>
-                Transaksi Terbaru
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="font-display font-bold text-sm sm:text-base" style={{ color: 'var(--text-primary)' }}>
+                Transaksi Terakhir
               </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('transactions')}
-                className="min-h-9 px-3 py-1 rounded-xl text-xs font-bold border flex items-center gap-1"
-                style={{
-                  backgroundColor: 'var(--bg-subtle)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)'
-                }}
+                className="text-xs font-semibold flex items-center gap-1"
+                style={{ color: 'var(--sage-600)' }}
               >
                 <span>Semua</span>
                 <ChevronRightIcon size={14} />
               </button>
             </div>
 
-            {filteredRecentTx.length === 0 ? (
+            {groupedRecentTx.length === 0 ? (
               <p className="text-xs py-6 text-center" style={{ color: 'var(--text-secondary)' }}>
-                Belum ada transaksi yang cocok. Catat transaksi baru atau impor mutasi rekening.
+                Belum ada transaksi. Klik "Scan Struk / Catat" untuk mulai mencatat.
               </p>
             ) : (
-              <div className="space-y-2">
-                {filteredRecentTx.map((tx, idx) => {
-                  const isIncome = tx.type === 'income';
-                  const isTransfer = tx.type === 'transfer';
-                  const srcLabel = formatTxAccountBadge(tx.account_name, tx.account_owner);
-
+              <div className="space-y-3.5">
+                {groupedRecentTx.map(([dateKey, items]) => {
+                  const dayTotal = items.reduce(
+                    (sum, t) => sum + (t.type === 'expense' ? Number(t.amount || 0) : 0),
+                    0
+                  );
                   return (
-                    <motion.button
-                      key={tx.id}
-                      type="button"
-                      initial={{ opacity: 0, x: -8 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: idx * 0.03 }}
-                      whileHover={{ x: 3 }}
-                      onClick={() => onEditTransaction(tx)}
-                      className="w-full rounded-2xl p-3 border grid grid-cols-12 items-center gap-2 text-left transition-colors"
-                      style={{
-                        backgroundColor: 'var(--bg-subtle)',
-                        borderColor: 'var(--border-subtle)'
-                      }}
-                    >
-                      <div className="col-span-6 sm:col-span-5 flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                          style={{
-                            backgroundColor: isIncome ? 'var(--income-bg)' : 'var(--bg-surface)',
-                            color: isIncome ? 'var(--income)' : '#38BDF8'
-                          }}
-                        >
-                          <CategoryBadgeGlyph category={tx.category} type={tx.type} />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-xs sm:text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-                            {tx.note || tx.category}
-                          </p>
-                          <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-                            {srcLabel}
-                          </p>
-                        </div>
+                    <div key={dateKey} className="space-y-2">
+                      <div className="flex items-center justify-between text-xs px-1" style={{ color: 'var(--text-secondary)' }}>
+                        <span className="font-semibold">{formatDateIndo(dateKey)}</span>
+                        {dayTotal > 0 && (
+                          <span className="tabular-nums">Total {formatRp(dayTotal, { masked: hideBalances })}</span>
+                        )}
                       </div>
+                      <div className="space-y-1.5">
+                        {items.map((tx) => {
+                          const isIncome = tx.type === 'income';
+                          const isTransfer = tx.type === 'transfer';
+                          const srcLabel = formatTxAccountBadge(tx.account_name, tx.account_owner);
+                          return (
+                            <button
+                              key={tx.id}
+                              type="button"
+                              onClick={() => onEditTransaction(tx)}
+                              className="w-full rounded-xl p-2.5 border flex items-center justify-between gap-3 text-left transition-colors hover:opacity-90"
+                              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span
+                                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                                  style={{
+                                    backgroundColor: isIncome ? 'var(--income-bg)' : 'var(--bg-surface)',
+                                    color: isIncome ? 'var(--income)' : 'var(--sage-600)'
+                                  }}
+                                >
+                                  <CategoryBadgeGlyph category={tx.category} type={tx.type} />
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="text-xs sm:text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                                    {tx.note || tx.category}
+                                  </p>
+                                  <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                                    {srcLabel} | {tx.category}
+                                  </p>
+                                </div>
+                              </div>
 
-                      <div className="col-span-6 sm:col-span-3 text-right sm:text-left">
-                        <span
-                          className="font-display font-bold text-xs sm:text-sm tabular-nums"
-                          style={{ color: isIncome ? 'var(--income)' : isTransfer ? '#38BDF8' : 'var(--danger-ink)' }}
-                        >
-                          {isIncome ? '+' : isTransfer ? '' : '-'}
-                          {formatRp(tx.amount, { masked: hideBalances })}
-                        </span>
+                              <div className="text-right shrink-0">
+                                <p
+                                  className="font-display font-bold text-xs sm:text-sm tabular-nums"
+                                  style={{ color: isIncome ? 'var(--income)' : isTransfer ? 'var(--sage-600)' : 'var(--danger-ink)' }}
+                                >
+                                  {isIncome ? '+ ' : isTransfer ? '' : '- '}
+                                  {formatRp(tx.amount, { masked: hideBalances })}
+                                </p>
+                                <p className="text-[10px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                                  {formatTimeShort(tx.occurred_at) || dateKey}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
-
-                      <div className="hidden sm:block sm:col-span-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {formatDateIndo(tx.occurred_date)}
-                      </div>
-
-                      <div className="hidden sm:flex sm:col-span-2 items-center justify-end gap-1.5">
-                        <span
-                          className="px-2 py-0.5 rounded-lg text-[10px] font-bold"
-                          style={{
-                            backgroundColor: isIncome ? 'var(--income-bg)' : isTransfer ? 'var(--sage-soft)' : 'var(--danger-bg)',
-                            color: isIncome ? 'var(--income)' : isTransfer ? '#38BDF8' : 'var(--danger-ink)'
-                          }}
-                        >
-                          {isIncome ? 'Masuk' : isTransfer ? 'Transfer' : 'Keluar'}
-                        </span>
-                        <span className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
-                          {formatTimeShort(tx.occurred_at)}
-                        </span>
-                      </div>
-                    </motion.button>
+                    </div>
                   );
                 })}
               </div>
             )}
-          </motion.section>
+          </section>
         </div>
 
-        {/* RIGHT 4 COLUMNS: My Cards + 4 Quick Action Buttons + Expenses Donut + Daily Limit */}
-        <div className="xl:col-span-4 space-y-5">
+        {/* RIGHT 4 COLUMNS: Wallet Cards + 4 Quick Actions + Daily Limit */}
+        <div className="xl:col-span-4 space-y-4">
           {accounts.length === 0 ? (
             <EmptyState
-              title="Buat Dompet Atas Nama Anda & Pasangan"
-              description="Klik tombol di bawah untuk langsung membuat paket dompet Taka & Salsa (BCA, SeaBank, GoPay, DANA, dan Cash Tunai untuk masing-masing orang)."
+              title="Buat Dompet Pasangan"
+              description="Klik tombol di bawah untuk membuat paket dompet Taka & Salsa (BCA, SeaBank, GoPay, DANA, & Cash Tunai)."
               actionLabel="Buat Paket Dompet Taka & Salsa"
               onAction={onSetupCoupleWallets}
-              secondaryLabel="Tambah Satu per Satu"
+              secondaryLabel="Tambah Manual"
               onSecondary={() => onAddAccount('Taka')}
             />
           ) : (
-            <motion.div variants={ITEM_VARIANTS} className="space-y-4">
+            <div className="space-y-3">
               <WalletPocket
                 accounts={accounts}
                 summary={accountSummary}
@@ -409,127 +462,70 @@ export default function WalletPage({
                 onSetupCoupleWallets={onSetupCoupleWallets}
               />
 
-              {/* 4 Paycent Quick Action Buttons (Add, Send/Transfer, Receive/Income, Mutasi) */}
               <div className="grid grid-cols-4 gap-2">
                 {[
-                  { label: 'Catat', Icon: PlusIcon, onClick: () => onOpenQuickLog('expense'), accent: '#38BDF8' },
-                  { label: 'Transfer', Icon: TransferIcon, onClick: () => onOpenQuickLog('transfer'), accent: '#2563EB' },
-                  { label: 'Terima', Icon: ArrowDownIcon, onClick: () => onOpenQuickLog('income'), accent: '#10B981' },
-                  { label: 'Mutasi', Icon: LedgerIcon, onClick: onOpenImport, accent: '#EC4899' }
+                  { label: 'Scan Struk', Icon: PlusIcon, onClick: () => onOpenQuickLog('expense'), color: 'var(--sage-600)' },
+                  { label: 'Transfer', Icon: TransferIcon, onClick: () => onOpenQuickLog('transfer'), color: 'var(--text-primary)' },
+                  { label: 'Masuk', Icon: ArrowDownIcon, onClick: () => onOpenQuickLog('income'), color: 'var(--income)' },
+                  { label: 'Mutasi', Icon: LedgerIcon, onClick: onOpenImport, color: 'var(--warning-ink)' }
                 ].map((act) => (
-                  <motion.button
+                  <button
                     key={act.label}
                     type="button"
-                    whileHover={{ y: -2, scale: 1.02 }}
-                    whileTap={{ scale: 0.94 }}
                     onClick={act.onClick}
-                    className="rounded-2xl py-3 px-2 border flex flex-col items-center justify-center gap-1.5"
+                    className="rounded-xl py-2.5 px-1.5 border flex flex-col items-center justify-center gap-1 transition-opacity hover:opacity-90"
                     style={{
                       backgroundColor: 'var(--bg-surface)',
                       borderColor: 'var(--border-subtle)',
                       color: 'var(--text-primary)'
                     }}
                   >
-                    <span
-                      className="w-9 h-9 rounded-xl flex items-center justify-center"
-                      style={{ backgroundColor: 'var(--bg-subtle)', color: act.accent }}
-                    >
-                      <act.Icon size={17} />
-                    </span>
-                    <span className="text-[11px] font-bold">{act.label}</span>
-                  </motion.button>
+                    <act.Icon size={16} style={{ color: act.color }} />
+                    <span className="text-[11px] font-semibold truncate max-w-full">{act.label}</span>
+                  </button>
                 ))}
               </div>
-            </motion.div>
+            </div>
           )}
 
-          {/* Expenses Donut Card */}
-          <motion.section
-            variants={ITEM_VARIANTS}
-            aria-label="Komposisi pengeluaran"
-            className="rounded-3xl p-5 border"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              boxShadow: 'var(--shadow-lift)'
-            }}
-          >
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <h2 className="font-display font-bold text-base" style={{ color: 'var(--text-primary)' }}>
-                Pengeluaran
-              </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('insights')}
-                className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold"
-                style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
-              >
-                Bulanan
-              </button>
-            </div>
-
-            <ExpensesDonutChart
-              categories={insights?.categoryBreakdown || []}
-              totalExpense={insights?.monthExpense || 0}
-              hideBalances={hideBalances}
-            />
-          </motion.section>
-
-          {/* Daily Limit Compact Card */}
-          <motion.section
-            variants={ITEM_VARIANTS}
+          <section
             aria-label="Batas belanja harian"
-            className="rounded-3xl p-4 border space-y-2.5"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              boxShadow: 'var(--shadow-lift)'
-            }}
+            className="rounded-2xl p-4 border space-y-2"
+            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-display font-bold text-sm" style={{ color: 'var(--text-primary)' }}>
+              <span className="font-display font-bold text-xs sm:text-sm" style={{ color: 'var(--text-primary)' }}>
                 Batas Belanja Harian
               </span>
               <button
                 type="button"
                 onClick={onTestAlarm}
-                className="text-[11px] font-bold px-2.5 py-1 rounded-lg border"
-                style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: '#38BDF8' }}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border"
+                style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--sage-600)' }}
               >
                 Tes Alarm
               </button>
             </div>
 
-            <div className="grid grid-cols-10 gap-1.5" aria-hidden="true">
-              {Array.from({ length: dailySegments }).map((_, idx) => {
-                const active = idx < filledSegments;
-                const barColor = dailyPercent >= 100
-                  ? 'var(--danger)'
-                  : dailyPercent >= 80
-                    ? 'var(--warning)'
-                    : 'var(--sage-btn)';
-                return (
-                  <motion.span
-                    key={idx}
-                    initial={{ scaleX: 0 }}
-                    animate={{ scaleX: 1 }}
-                    transition={{ delay: idx * 0.025 }}
-                    className="h-2 rounded-full origin-left"
-                    style={{ backgroundColor: active ? barColor : 'var(--gauge-track)' }}
-                  />
-                );
-              })}
+            <div className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--gauge-track)' }}>
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{
+                  width: `${dailyPercent}%`,
+                  backgroundColor: dailyPercent >= 100 ? 'var(--danger)' : dailyPercent >= 80 ? 'var(--warning)' : 'var(--sage-btn)'
+                }}
+              />
             </div>
 
             <div className="flex items-center justify-between text-xs tabular-nums">
               <span style={{ color: 'var(--text-secondary)' }}>
                 {formatRp(dailyBudget?.spent || 0, { masked: hideBalances })} / {formatRp(dailyBudget?.limit || 0, { masked: hideBalances })}
               </span>
-              <span className="font-bold" style={{ color: dailyPercent >= 100 ? 'var(--danger-ink)' : '#38BDF8' }}>
+              <span className="font-bold" style={{ color: dailyPercent >= 100 ? 'var(--danger-ink)' : 'var(--text-primary)' }}>
                 {dailyPercent}%
               </span>
             </div>
-          </motion.section>
+          </section>
         </div>
       </div>
     </motion.div>

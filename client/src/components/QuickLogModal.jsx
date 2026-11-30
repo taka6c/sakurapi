@@ -9,6 +9,7 @@ import {
   groupAccountsByOwner
 } from '../lib/formatters.js';
 import { unlockAudio } from '../lib/alarmAudio.js';
+import { scanReceiptImage } from '../lib/mutationParser.js';
 import { TransferIcon, PlusIcon } from './Icons.jsx';
 import { Modal } from './StateViews.jsx';
 
@@ -46,6 +47,11 @@ export default function QuickLogModal({
   const [addingCat, setAddingCat] = useState(false);
   const [newCatName, setNewCatName] = useState('');
 
+  // Receipt auto-scan state
+  const [scanningReceipt, setScanningReceipt] = useState(false);
+  const [scanStatus, setScanStatus] = useState('');
+  const [receiptPreview, setReceiptPreview] = useState('');
+
   useEffect(() => {
     if (!open) return;
     setError('');
@@ -53,6 +59,9 @@ export default function QuickLogModal({
     setAddingCat(false);
     setNewCatName('');
     setTransferFee('0');
+    setScanningReceipt(false);
+    setScanStatus('');
+    setReceiptPreview('');
 
     const expCats = getExpenseCategories(settings);
     const incCats = getIncomeCategories(settings);
@@ -126,6 +135,38 @@ export default function QuickLogModal({
     setCategory(clean);
     setNewCatName('');
     setAddingCat(false);
+  }
+
+  async function handleReceiptUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    setScanningReceipt(true);
+    setScanStatus('Membaca struk pembelanjaan...');
+    setReceiptPreview(URL.createObjectURL(file));
+
+    try {
+      const savedGeminiKey = localStorage.getItem('sakurapi_gemini_key') || '';
+      const result = await scanReceiptImage(file, {
+        apiKey: savedGeminiKey,
+        settings,
+        onProgress: setScanStatus
+      });
+      if (result.amount > 0) setAmount(String(result.amount));
+      if (result.occurred_date) setOccurredDate(result.occurred_date);
+      if (result.category) setCategory(result.category);
+      if (result.note) setNote(result.note);
+      setScanStatus(
+        result.amount > 0
+          ? `Struk terbaca: ${result.note} (${formatRp(result.amount)}). Silakan periksa lalu simpan.`
+          : 'Teks struk dibaca, silakan lengkapi nominal total belanja.'
+      );
+    } catch (err) {
+      setError(err?.message || 'Gagal memindai struk pembelanjaan.');
+      setScanStatus('');
+    } finally {
+      setScanningReceipt(false);
+    }
   }
 
   const parsedAmount = Number(amount) || 0;
@@ -276,6 +317,59 @@ export default function QuickLogModal({
               <span>{streakCount}x transfer beruntun berhasil dicatat tanpa menggandakan total dana.</span>
               <span>Silakan lanjut transfer berikutnya</span>
             </motion.div>
+          )}
+
+          {type === 'expense' && !editingTx && (
+            <div
+              className="rounded-2xl p-3 border space-y-2"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                    Auto-Scan Struk Pembelanjaan
+                  </p>
+                  <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    Foto struk Alfamart, Indomaret, SPBU, atau Kopi untuk isi nominal &amp; kategori otomatis
+                  </p>
+                </div>
+                <label
+                  htmlFor="quick-receipt-scan"
+                  className="min-h-9 px-3 py-1.5 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0"
+                  style={{ backgroundColor: 'var(--sage-btn)' }}
+                >
+                  <span>{scanningReceipt ? 'Memindai...' : 'Scan Struk'}</span>
+                  <input
+                    id="quick-receipt-scan"
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handleReceiptUpload}
+                    disabled={scanningReceipt}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+              {scanStatus && (
+                <p className="text-[11px] font-medium" style={{ color: 'var(--sage-600)' }}>
+                  {scanStatus}
+                </p>
+              )}
+              {receiptPreview && (
+                <details className="text-[11px]">
+                  <summary className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                    Lihat foto struk
+                  </summary>
+                  <img
+                    src={receiptPreview}
+                    alt="Pratinjau struk belanja"
+                    width={240}
+                    height={320}
+                    className="mt-2 max-h-40 w-auto rounded-lg border object-contain"
+                  />
+                </details>
+              )}
+            </div>
           )}
 
           <div>
