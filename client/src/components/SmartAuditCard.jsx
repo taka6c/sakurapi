@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { analyzeTransactionsAudit } from '../lib/smartAudit.js';
+import { analyzeTransactionsAudit, analyzeWalletDiscrepancy } from '../lib/smartAudit.js';
 import { formatDateIndo, formatMonthLabel, formatRp } from '../lib/formatters.js';
 
 export default function SmartAuditCard({
@@ -15,12 +15,16 @@ export default function SmartAuditCard({
   onDeleteTransaction,
   onCleanupAudit,
   onConvertToTransfer,
-  onReconcilePartnerCash
+  onReconcilePartnerCash,
+  onReconcileWalletBalance
 }) {
   const [activeTab, setActiveTab] = useState('leaks');
   const [busyId, setBusyId] = useState('');
   const [cleaningAll, setCleaningAll] = useState(false);
   const [reconciling, setReconciling] = useState(false);
+  const [selectedWalletId, setSelectedWalletId] = useState('');
+  const [actualBalanceInput, setActualBalanceInput] = useState('0');
+  const [reconcilingWallet, setReconcilingWallet] = useState(false);
 
   const audit = useMemo(
     () =>
@@ -98,8 +102,43 @@ export default function SmartAuditCard({
       id: 'transfers',
       label: `Transfer Akun (${audit.transfers.suspected.length + audit.transfers.recorded.length})`,
       badgeColor: audit.transfers.suspected.length > 0 ? 'var(--sage-600)' : 'var(--text-secondary)'
+    },
+    {
+      id: 'math',
+      label: 'Matematika & Saldo Asli',
+      badgeColor: 'var(--sage-600)'
     }
   ];
+
+  const activeMathAccount = useMemo(() => {
+    if (selectedWalletId) {
+      const found = accounts.find((a) => a.id === selectedWalletId);
+      if (found) return found;
+    }
+    return (
+      accounts.find((a) => String(a.owner || '').toLowerCase() === 'taka' && /bca/i.test(a.name || '')) ||
+      accounts.find((a) => a.type === 'bank') ||
+      accounts[0] ||
+      null
+    );
+  }, [accounts, selectedWalletId]);
+
+  const mathAudit = useMemo(() => {
+    if (!activeMathAccount) return null;
+    const parsedActual = Number(String(actualBalanceInput || '0').replace(/[^\d-]/g, '')) || 0;
+    return analyzeWalletDiscrepancy(activeMathAccount, transactions, parsedActual);
+  }, [activeMathAccount, transactions, actualBalanceInput]);
+
+  async function handleApplyActualBalance() {
+    if (!onReconcileWalletBalance || !activeMathAccount) return;
+    const parsedActual = Number(String(actualBalanceInput || '0').replace(/[^\d-]/g, '')) || 0;
+    setReconcilingWallet(true);
+    try {
+      await onReconcileWalletBalance(activeMathAccount.id, parsedActual);
+    } finally {
+      setReconcilingWallet(false);
+    }
+  }
 
   return (
     <section
@@ -509,6 +548,142 @@ export default function SmartAuditCard({
               </ul>
             )}
           </div>
+        </div>
+      )}
+
+      {/* TAB 4: ANALISA MATEMATIKA & REKONSILIASI SALDO ASLI */}
+      {activeTab === 'math' && (
+        <div className="space-y-3">
+          {accounts.length === 0 ? (
+            <p className="text-xs py-2" style={{ color: 'var(--text-secondary)' }}>
+              Belum ada dompet yang tersedia untuk dihitung.
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
+                    Pilih Dompet
+                  </label>
+                  <select
+                    value={activeMathAccount?.id || ''}
+                    onChange={(e) => setSelectedWalletId(e.target.value)}
+                    className="w-full min-h-10 rounded-xl border px-3 text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                  >
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.owner || 'Taka'}) - {formatRp(a.balance || 0, { masked: hideBalances })}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
+                    Saldo Asli di Rekening Sekarang (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={actualBalanceInput}
+                    onChange={(e) => setActualBalanceInput(e.target.value)}
+                    className="w-full min-h-10 rounded-xl border px-3 text-xs font-bold tabular-nums"
+                    style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                  />
+                </div>
+
+                {onReconcileWalletBalance && activeMathAccount && (
+                  <button
+                    type="button"
+                    disabled={reconcilingWallet || (mathAudit?.discrepancyGap || 0) === 0}
+                    onClick={handleApplyActualBalance}
+                    className="min-h-10 px-3 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-50"
+                    style={{ backgroundColor: 'var(--sage-btn)' }}
+                  >
+                    {reconcilingWallet
+                      ? 'Menyesuaikan...'
+                      : (mathAudit?.discrepancyGap || 0) === 0
+                        ? 'Saldo Sudah Cocok'
+                        : 'Catat Selisih ke Pengeluaran Lainnya'}
+                  </button>
+                )}
+              </div>
+
+              {mathAudit && (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="rounded-xl p-3 border" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}>
+                      <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>TOTAL MASUK</p>
+                      <p className="font-display font-bold text-sm sm:text-base tabular-nums mt-0.5" style={{ color: 'var(--income)' }}>
+                        +{formatRp(mathAudit.totalInflow, { masked: hideBalances })}
+                      </p>
+                      <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                        Income + Transfer Masuk
+                      </p>
+                    </div>
+                    <div className="rounded-xl p-3 border" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}>
+                      <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>TOTAL KELUAR TERCATAT</p>
+                      <p className="font-display font-bold text-sm sm:text-base tabular-nums mt-0.5" style={{ color: 'var(--danger-ink)' }}>
+                        -{formatRp(mathAudit.totalOutflow, { masked: hideBalances })}
+                      </p>
+                      <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                        Belanja + Transfer Keluar
+                      </p>
+                    </div>
+                    <div className="rounded-xl p-3 border" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}>
+                      <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>ARUS BERSIH HITUNGAN</p>
+                      <p className="font-display font-bold text-sm sm:text-base tabular-nums mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                        {formatRp(mathAudit.computedNetFlow, { masked: hideBalances })}
+                      </p>
+                      <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                        Offset awal: {formatRp(mathAudit.initialOffset, { masked: hideBalances })}
+                      </p>
+                    </div>
+                    <div className="rounded-xl p-3 border" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}>
+                      <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>SELISIH TAK TERCATAT</p>
+                      <p
+                        className="font-display font-bold text-sm sm:text-base tabular-nums mt-0.5"
+                        style={{ color: mathAudit.discrepancyGap > 0 ? 'var(--warning-ink)' : 'var(--income)' }}
+                      >
+                        {formatRp(mathAudit.discrepancyGap, { masked: hideBalances })}
+                      </p>
+                      <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                        Saldo App vs Saldo Asli
+                      </p>
+                    </div>
+                  </div>
+
+                  {mathAudit.suspectMonths.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-bold" style={{ color: 'var(--warning-ink)' }}>
+                        Indikasi Bulan dengan Mutasi Pengeluaran Tidak Lengkap ({mathAudit.suspectMonths.length} bulan)
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {mathAudit.suspectMonths.map((m) => (
+                          <div
+                            key={m.month}
+                            className="rounded-xl px-3 py-2 border text-xs flex items-center justify-between gap-2"
+                            style={{ backgroundColor: 'var(--warning-bg)', borderColor: 'var(--warning)', color: 'var(--text-primary)' }}
+                          >
+                            <div>
+                              <p className="font-bold">{formatMonthLabel(m.month)}</p>
+                              <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                                Masuk {formatRp(m.inflow, { masked: hideBalances })} | Keluar {formatRp(m.outflow, { masked: hideBalances })} ({m.expenseCount}x keluar)
+                              </p>
+                            </div>
+                            <span className="font-display font-bold tabular-nums text-xs" style={{ color: 'var(--warning-ink)' }}>
+                              +{formatRp(m.net, { masked: hideBalances })}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
         </div>
       )}
     </section>

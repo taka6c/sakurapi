@@ -247,3 +247,120 @@ export function analyzeTransactionsAudit({
     }
   };
 }
+
+/**
+ * Analisa Matematika & Rekonsiliasi Saldo Dompet:
+ * Menghitung persamaan arus kas:
+ *   NetTercatat = (Pemasukan + TransferMasuk) - (Pengeluaran + Tabungan + TransferKeluar)
+ *   OffsetAwal = SaldoAplikasi - NetTercatat
+ *   SelisihKebocoran = SaldoAplikasi - SaldoAsli
+ * Serta mendeteksi bulan dengan mutasi pengeluaran tidak lengkap / surplus tak wajar.
+ */
+export function analyzeWalletDiscrepancy(account, transactions = [], actualBalance = 0) {
+  if (!account) return null;
+
+  let totalIncome = 0;
+  let totalTransferIn = 0;
+  let totalExpense = 0;
+  let totalSavings = 0;
+  let totalTransferOut = 0;
+  let uncategorizedExpenseCount = 0;
+  let uncategorizedExpenseAmount = 0;
+
+  const monthlyMap = new Map();
+  const getMonthBucket = (m) => {
+    if (!monthlyMap.has(m)) {
+      monthlyMap.set(m, {
+        month: m,
+        inflow: 0,
+        outflow: 0,
+        expenseCount: 0,
+        incomeCount: 0,
+        transferInCount: 0,
+        transferOutCount: 0
+      });
+    }
+    return monthlyMap.get(m);
+  };
+
+  for (const tx of transactions) {
+    const amt = Math.round(Number(tx.amount || 0));
+    if (amt <= 0) continue;
+    const m = String(tx.occurred_date || '').slice(0, 7) || 'Lainnya';
+
+    if (tx.account_id === account.id) {
+      const bucket = getMonthBucket(m);
+      if (tx.type === 'income') {
+        totalIncome += amt;
+        bucket.inflow += amt;
+        bucket.incomeCount += 1;
+      } else if (tx.type === 'expense') {
+        totalExpense += amt;
+        bucket.outflow += amt;
+        bucket.expenseCount += 1;
+        if (!tx.category || tx.category === 'Lainnya') {
+          uncategorizedExpenseCount += 1;
+          uncategorizedExpenseAmount += amt;
+        }
+      } else if (tx.type === 'savings') {
+        totalSavings += amt;
+        bucket.outflow += amt;
+      } else if (tx.type === 'transfer') {
+        totalTransferOut += amt;
+        bucket.outflow += amt;
+        bucket.transferOutCount += 1;
+      }
+    } else if (tx.type === 'transfer' && tx.to_account_id === account.id) {
+      const bucket = getMonthBucket(m);
+      totalTransferIn += amt;
+      bucket.inflow += amt;
+      bucket.transferInCount += 1;
+    }
+  }
+
+  const totalInflow = totalIncome + totalTransferIn;
+  const totalOutflow = totalExpense + totalSavings + totalTransferOut;
+  const computedNetFlow = totalInflow - totalOutflow;
+  const recordedBalance = Math.round(Number(account.balance || 0));
+  const initialOffset = recordedBalance - computedNetFlow;
+  const targetBalance = Math.round(Number(actualBalance || 0));
+  const discrepancyGap = recordedBalance - targetBalance;
+
+  const monthlyBreakdown = Array.from(monthlyMap.values())
+    .sort((a, b) => b.month.localeCompare(a.month))
+    .map((b) => {
+      const net = b.inflow - b.outflow;
+      const outflowRatio = b.inflow > 0 ? Math.round((b.outflow / b.inflow) * 100) : 100;
+      const suspectMissingExpenses =
+        b.inflow > 0 && (b.expenseCount <= 2 || (net > 500000 && outflowRatio < 40));
+      return {
+        ...b,
+        net,
+        outflowRatio,
+        suspectMissingExpenses
+      };
+    });
+
+  const suspectMonths = monthlyBreakdown.filter((m) => m.suspectMissingExpenses);
+
+  return {
+    accountId: account.id,
+    accountName: account.name,
+    totalIncome,
+    totalTransferIn,
+    totalInflow,
+    totalExpense,
+    totalSavings,
+    totalTransferOut,
+    totalOutflow,
+    computedNetFlow,
+    recordedBalance,
+    initialOffset,
+    targetBalance,
+    discrepancyGap,
+    uncategorizedExpenseCount,
+    uncategorizedExpenseAmount,
+    monthlyBreakdown,
+    suspectMonths
+  };
+}

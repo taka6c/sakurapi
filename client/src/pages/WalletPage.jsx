@@ -48,6 +48,7 @@ export default function WalletPage({
   onCleanupAudit,
   onConvertToTransfer,
   onReconcilePartnerCash,
+  onReconcileWalletBalance,
   onAddCustomCategory,
   onSaveBudget,
   onDeleteBudget,
@@ -385,6 +386,7 @@ export default function WalletPage({
         onCleanupAudit={onCleanupAudit}
         onConvertToTransfer={onConvertToTransfer}
         onReconcilePartnerCash={onReconcilePartnerCash}
+        onReconcileWalletBalance={onReconcileWalletBalance}
       />
 
       {/* SECTION 2: Analisa Lengkap (Per Bulan, Per Tahun, Semua Waktu) */}

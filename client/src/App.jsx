@@ -209,6 +209,15 @@ export default function App() {
     );
   }
 
+  async function handleReconcileWalletBalance(accountId, actualBalance) {
+    const res = await api.reconcileWalletActualBalance(accountId, actualBalance);
+    await refreshAll(month);
+    notify(
+      `Saldo ${res.account?.name || 'dompet'} disesuaikan ke ${formatRp(actualBalance)} (selisih ${formatRp(Math.abs(res.diff || 0))} dicatat ke Lainnya).`,
+      'success'
+    );
+  }
+
   async function handleImportMutationsBatch(payload) {
     const res = await api.importTransactionsBatch(payload);
     await refreshAll(month);
@@ -449,6 +458,7 @@ export default function App() {
                   onDeleteTransaction={handleDeleteTransaction}
                   onCleanupAudit={handleCleanupAudit}
                   onReconcilePartnerCash={handleReconcilePartnerCash}
+                  onReconcileWalletBalance={handleReconcileWalletBalance}
                   onConvertToTransfer={async (tx, targetAccountId) => {
                     await handleSubmitTransaction(
                       {

@@ -75,6 +75,7 @@ function getDefaultState() {
       partner_phone_reconciled_v1: false,
       partner_reconciled_v2: false,
       partner_reconciled_v3: false,
+      partner_reconciled_v4: false,
       cleaned_tx_signatures: [],
       daily_budget_limit: 150000,
       daily_alarm_enabled: true,
@@ -586,12 +587,17 @@ function reconcilePartnerDataInternal(state) {
     state.transactions = state.transactions.filter((t) => !idsToDelete.has(t.id));
   }
 
-  // Step 3: Nolkan Cash Tunai, GoPay, dan DANA; dana yang tidak terlacak masuk ke Pengeluaran Lainnya
+  // Step 3: Nolkan Cash Tunai, GoPay, DANA, dan BCA Taka; dana yang tidak terlacak masuk ke Pengeluaran Lainnya
   for (const acc of state.accounts) {
+    const labelStr = `${acc.provider || ''} ${acc.name || ''}`;
+    const isTakaBca =
+      String(acc.owner || '').trim().toLowerCase() === 'taka' &&
+      /\bBCA\b/i.test(labelStr);
     const isEmptyWallet =
       acc.type === 'cash' ||
       acc.type === 'ewallet' ||
-      /GOPAY|DANA|CASH|TUNAI/i.test(`${acc.provider || ''} ${acc.name || ''}`);
+      /GOPAY|DANA|CASH|TUNAI/i.test(labelStr) ||
+      isTakaBca;
     if (!isEmptyWallet) continue;
 
     const currentBal = Math.round(Number(acc.balance || 0));
@@ -604,7 +610,7 @@ function reconcilePartnerDataInternal(state) {
         account_id: acc.id,
         to_account_id: null,
         goal_id: null,
-        note: `Pengeluaran lainnya (${acc.name} kosong / Rp 0)`,
+        note: `Pengeluaran lainnya (selisih saldo ${acc.name} = Rp 0 / tidak tercatat)`,
         occurred_date: today,
         occurred_at: `${today}T12:00:00+07:00`,
         sync_status: 'pending',
@@ -628,6 +634,7 @@ function reconcilePartnerDataInternal(state) {
   state.settings.partner_phone_reconciled_v1 = true;
   state.settings.partner_reconciled_v2 = true;
   state.settings.partner_reconciled_v3 = true;
+  state.settings.partner_reconciled_v4 = true;
   return {
     fixedTransfers,
     revertedToExpense,
@@ -642,7 +649,7 @@ export const cloudApi = {
   async getAccounts() {
     await ensureHydratedFromSheets();
     const state = loadState();
-    if (!state.settings.partner_reconciled_v3 && (state.accounts.length > 0 || state.transactions.length > 0)) {
+    if (!state.settings.partner_reconciled_v4 && (state.accounts.length > 0 || state.transactions.length > 0)) {
       reconcilePartnerDataInternal(state);
       saveState(state);
       triggerCloudAutoSync();
@@ -2018,6 +2025,69 @@ export const cloudApi = {
       ok: true,
       ...result,
       settings: state.settings,
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
+  },
+
+  async reconcileWalletActualBalance(accountId, actualBalance = 0) {
+    const state = loadState();
+    const acc = state.accounts.find((a) => a.id === accountId);
+    if (!acc) throw new Error('Dompet tidak ditemukan.');
+
+    const now = nowIso();
+    const today = getTodayDate();
+    const currentBal = Math.round(Number(acc.balance || 0));
+    const targetBal = Math.round(Number(actualBalance || 0));
+    const diff = currentBal - targetBal;
+
+    if (diff > 0) {
+      const tx = {
+        id: newId(),
+        type: 'expense',
+        amount: diff,
+        category: 'Lainnya',
+        account_id: acc.id,
+        to_account_id: null,
+        goal_id: null,
+        note: `Pengeluaran lainnya (penyesuaian saldo asli ${acc.name} = Rp ${targetBal.toLocaleString('id-ID')})`,
+        occurred_date: today,
+        occurred_at: `${today}T12:00:00+07:00`,
+        sync_status: 'pending',
+        is_demo: acc.is_demo || 0,
+        created_at: now,
+        updated_at: now
+      };
+      state.transactions.unshift(tx);
+      applyTransactionBalance(state, tx, 1);
+    } else if (diff < 0) {
+      const tx = {
+        id: newId(),
+        type: 'income',
+        amount: Math.abs(diff),
+        category: 'Lainnya',
+        account_id: acc.id,
+        to_account_id: null,
+        goal_id: null,
+        note: `Pemasukan lainnya (penyesuaian saldo asli ${acc.name} = Rp ${targetBal.toLocaleString('id-ID')})`,
+        occurred_date: today,
+        occurred_at: `${today}T12:00:00+07:00`,
+        sync_status: 'pending',
+        is_demo: acc.is_demo || 0,
+        created_at: now,
+        updated_at: now
+      };
+      state.transactions.unshift(tx);
+      applyTransactionBalance(state, tx, 1);
+    }
+
+    acc.balance = targetBal;
+    acc.updated_at = now;
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      ok: true,
+      account: acc,
+      diff,
       dailyBudget: computeDailyBudgetStatus(state)
     };
   }
