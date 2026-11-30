@@ -32,7 +32,7 @@ export default function App() {
     year: getCurrentMonth().slice(0, 4),
     owner: 'all'
   }));
-  const [theme, setTheme] = useState(() => localStorage.getItem('sakurapi_theme') || 'light');
+  const [theme, setTheme] = useState(() => localStorage.getItem('sakurapi_theme') || 'dark');
   const [hideBalances, setHideBalances] = useState(() => localStorage.getItem('sakurapi_hide') === 'true');
 
   const [loading, setLoading] = useState(true);
@@ -372,6 +372,8 @@ export default function App() {
                   accountSummary={accountSummary}
                   transactions={transactions}
                   dailyBudget={dailyBudget}
+                  insights={insightsData}
+                  goalsData={goalsData}
                   settings={settings}
                   hideBalances={hideBalances}
                   onToggleHide={() => setHideBalances((v) => !v)}
