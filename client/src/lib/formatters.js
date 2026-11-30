@@ -124,6 +124,80 @@ export function getIncomeCategories(settings = {}) {
   return merged;
 }
 
+export const DEFAULT_WALLET_OWNERS = ['Taka', 'Salsa', 'Bersama'];
+
+export function getWalletOwners(settings = {}, accounts = []) {
+  const configured = Array.isArray(settings?.wallet_owners) && settings.wallet_owners.length > 0
+    ? settings.wallet_owners
+    : DEFAULT_WALLET_OWNERS;
+  const merged = [];
+  for (const item of configured) {
+    const clean = String(item || '').trim();
+    if (clean && !merged.some((o) => o.toLowerCase() === clean.toLowerCase())) {
+      merged.push(clean);
+    }
+  }
+  for (const acc of accounts) {
+    const owner = String(acc?.owner || '').trim();
+    if (owner && !merged.some((o) => o.toLowerCase() === owner.toLowerCase())) {
+      merged.push(owner);
+    }
+  }
+  return merged.length > 0 ? merged : [...DEFAULT_WALLET_OWNERS];
+}
+
+export function getAccountOwner(acc, defaultOwner = 'Taka') {
+  const explicit = String(acc?.owner || '').trim();
+  if (explicit) return explicit;
+  return defaultOwner;
+}
+
+export function formatAccountOptionLabel(acc, { includeBalance = true, masked = false, defaultOwner = 'Taka' } = {}) {
+  if (!acc) return '';
+  const owner = getAccountOwner(acc, defaultOwner);
+  const baseName = acc.name || acc.provider || 'Dompet';
+  const hasOwnerInName = baseName.toLowerCase().includes(owner.toLowerCase());
+  const title = hasOwnerInName ? baseName : `[${owner}] ${baseName}`;
+  if (!includeBalance) return title;
+  return `${title} (${formatRp(acc.balance, { masked })})`;
+}
+
+export function groupAccountsByOwner(accounts = [], settings = {}) {
+  const owners = getWalletOwners(settings, accounts);
+  const fallbackOwner = owners[0] || 'Taka';
+  const groups = new Map();
+  for (const o of owners) {
+    groups.set(o, []);
+  }
+  for (const acc of accounts) {
+    const owner = getAccountOwner(acc, fallbackOwner);
+    const matchedKey = Array.from(groups.keys()).find((k) => k.toLowerCase() === owner.toLowerCase()) || owner;
+    if (!groups.has(matchedKey)) groups.set(matchedKey, []);
+    groups.get(matchedKey).push(acc);
+  }
+  return Array.from(groups.entries())
+    .filter(([, list]) => list.length > 0)
+    .map(([owner, list]) => {
+      let assets = 0;
+      let liabilities = 0;
+      let cashBalance = 0;
+      for (const a of list) {
+        const b = Number(a.balance || 0);
+        if (b >= 0) assets += b;
+        else liabilities += Math.abs(b);
+        if (a.type === 'cash') cashBalance += b;
+      }
+      return {
+        owner,
+        accounts: list,
+        totalAssets: assets,
+        totalLiabilities: liabilities,
+        netWorth: assets - liabilities,
+        cashBalance
+      };
+    });
+}
+
 export const ACCOUNT_TYPES = [
   { value: 'bank', label: 'Rekening Bank' },
   { value: 'ewallet', label: 'Dompet Digital (E-Wallet)' },
@@ -139,6 +213,7 @@ export const CARD_THEMES = {
   ovo: { label: 'Ungu Dompet (OVO)', bg: 'linear-gradient(135deg, #3A2270 0%, #4F328F 100%)', chip: '#C3AEFA' },
   seabank: { label: 'Terakota (SeaBank)', bg: 'linear-gradient(135deg, #913316 0%, #B34520 100%)', chip: '#FFC2A8' },
   dana: { label: 'Biru Laut (DANA)', bg: 'linear-gradient(135deg, #0C4B8A 0%, #1665B5 100%)', chip: '#9ED0FF' },
+  shopeepay: { label: 'Oranye (ShopeePay)', bg: 'linear-gradient(135deg, #A33215 0%, #D94823 100%)', chip: '#FFD1C2' },
   sage: { label: 'Hijau Saku (Tunai)', bg: 'linear-gradient(135deg, #274432 0%, #3A5F47 100%)', chip: '#A8D5B8' },
   credit: { label: 'Grafit Gelap (Kredit)', bg: 'linear-gradient(135deg, #1E2421 0%, #323C37 100%)', chip: '#CBD5CE' }
 };

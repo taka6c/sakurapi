@@ -2,9 +2,11 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { api } from '../lib/api.js';
 import {
+  DEFAULT_WALLET_OWNERS,
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
-  formatRp
+  formatRp,
+  getWalletOwners
 } from '../lib/formatters.js';
 import { BellAlarmIcon, CheckIcon, CloseIcon, CopyIcon, DownloadIcon, PlusIcon, SyncIcon } from '../components/Icons.jsx';
 
@@ -26,6 +28,7 @@ export default function SettingsPage({
   onSaveSettings,
   onAddCustomCategory,
   onRemoveCustomCategory,
+  onSetupCoupleWallets,
   onTestAlarm,
   onSyncNow,
   onPullSheets,
@@ -35,8 +38,10 @@ export default function SettingsPage({
 }) {
   const [newCategoryInput, setNewCategoryInput] = useState('');
   const [newCategoryType, setNewCategoryType] = useState('expense');
-  const [profileName, setProfileName] = useState(settings?.profile_name || 'Pengguna SakuRapi');
-  const [profileInitials, setProfileInitials] = useState(settings?.profile_initials || 'SR');
+  const [newOwnerName, setNewOwnerName] = useState('');
+  const [walletOwners, setWalletOwners] = useState(() => getWalletOwners(settings));
+  const [profileName, setProfileName] = useState(settings?.profile_name || 'Taka & Salsa');
+  const [profileInitials, setProfileInitials] = useState(settings?.profile_initials || 'TS');
   const [profileAvatar, setProfileAvatar] = useState(settings?.profile_avatar || '');
 
   const [dailyLimit, setDailyLimit] = useState(String(settings?.daily_budget_limit ?? 150000));
@@ -64,9 +69,10 @@ export default function SettingsPage({
 
   useEffect(() => {
     if (!settings) return;
-    setProfileName(settings.profile_name || 'Pengguna SakuRapi');
-    setProfileInitials(settings.profile_initials || 'SR');
+    setProfileName(settings.profile_name || 'Taka & Salsa');
+    setProfileInitials(settings.profile_initials || 'TS');
     setProfileAvatar(settings.profile_avatar || '');
+    setWalletOwners(getWalletOwners(settings));
     setDailyLimit(String(settings.daily_budget_limit ?? 150000));
     setAlarmEnabled(Boolean(settings.daily_alarm_enabled));
     setWarning80(Boolean(settings.daily_alarm_warning_80));
@@ -100,9 +106,10 @@ export default function SettingsPage({
     setSaving(true);
     try {
       await onSaveSettings({
-        profile_name: profileName.trim() || 'Pengguna SakuRapi',
-        profile_initials: (profileInitials.trim() || 'SR').slice(0, 4).toUpperCase(),
+        profile_name: profileName.trim() || 'Taka & Salsa',
+        profile_initials: (profileInitials.trim() || 'TS').slice(0, 4).toUpperCase(),
         profile_avatar: profileAvatar,
+        wallet_owners: walletOwners.length > 0 ? walletOwners : DEFAULT_WALLET_OWNERS,
         daily_budget_limit: Math.max(0, Number(dailyLimit) || 0),
         daily_alarm_enabled: alarmEnabled,
         daily_alarm_warning_80: warning80,
@@ -261,6 +268,94 @@ export default function SettingsPage({
               Hapus Foto
             </button>
           )}
+        </div>
+      </section>
+
+      {/* Section 1A: Daftar Pemilik Dompet Pasangan (Taka, Salsa, Bersama) */}
+      <section
+        aria-label="Pemilik dompet pasangan"
+        className="rounded-3xl p-5 sm:p-6 border space-y-4"
+        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
+              Pemilik Dompet &amp; Pasangan (Atas Nama)
+            </h2>
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              Atur daftar nama pemilik dompet agar masing-masing orang bisa memiliki rekening BCA, SeaBank, GoPay, DANA, serta Cash Tunai terpisah
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onSetupCoupleWallets && onSetupCoupleWallets(walletOwners.filter((o) => o.toLowerCase() !== 'bersama'))}
+            className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-white"
+            style={{ backgroundColor: 'var(--sage-btn)' }}
+          >
+            + Buat Paket Rekening &amp; Cash Pasangan
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {walletOwners.map((person) => (
+            <span
+              key={person}
+              className="inline-flex items-center gap-2 pl-3.5 pr-2 py-1.5 rounded-xl text-xs sm:text-sm font-bold border"
+              style={{ backgroundColor: 'var(--sage-soft)', borderColor: 'var(--sage-600)', color: 'var(--text-primary)' }}
+            >
+              <span>{person}</span>
+              {walletOwners.length > 1 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const next = walletOwners.filter((p) => p !== person);
+                    setWalletOwners(next);
+                    await onSaveSettings({ wallet_owners: next });
+                    onNotify(`Nama pemilik "${person}" dihapus dari daftar pilihan.`, 'info');
+                  }}
+                  aria-label={`Hapus pemilik ${person}`}
+                  className="w-6 h-6 rounded-lg flex items-center justify-center hover:bg-black/10"
+                >
+                  <CloseIcon size={13} />
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label htmlFor="new-owner-input" className="sr-only">Nama pemilik dompet baru</label>
+          <input
+            id="new-owner-input"
+            type="text"
+            maxLength={40}
+            placeholder="Tambah nama pemilik dompet (contoh: Taka, Salsa, Bersama)"
+            value={newOwnerName}
+            onChange={(e) => setNewOwnerName(e.target.value)}
+            className="flex-1 min-w-[220px] min-h-11 px-3.5 rounded-xl border text-sm font-medium"
+            style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          />
+          <button
+            type="button"
+            onClick={async () => {
+              const clean = newOwnerName.trim();
+              if (!clean) return;
+              if (walletOwners.some((o) => o.toLowerCase() === clean.toLowerCase())) {
+                onNotify(`Nama "${clean}" sudah terdaftar.`, 'info');
+                return;
+              }
+              const next = [...walletOwners, clean];
+              setWalletOwners(next);
+              setNewOwnerName('');
+              await onSaveSettings({ wallet_owners: next });
+              onNotify(`Nama pemilik "${clean}" berhasil ditambahkan.`, 'success');
+            }}
+            className="min-h-11 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold border"
+            style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          >
+            + Tambah Nama Orang
+          </button>
         </div>
       </section>
 

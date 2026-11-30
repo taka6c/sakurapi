@@ -122,15 +122,45 @@ export default function InsightsPage({
 
             <section
               aria-label="Distribusi penyimpanan dana"
-              className="lg:col-span-7 rounded-3xl p-5 sm:p-6 border"
+              className="lg:col-span-7 rounded-3xl p-5 sm:p-6 border space-y-4"
               style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
-              <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
-                Di Mana Dana Anda Tersimpan?
-              </h2>
-              <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
-                Proporsi saldo pada masing-masing rekening dan dompet digital
-              </p>
+              <div>
+                <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
+                  Di Mana Dana Pasangan Tersimpan?
+                </h2>
+                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  Proporsi saldo rekening bank, dompet digital, dan cash tunai per pemilik
+                </p>
+              </div>
+
+              {Array.isArray(insights.ownerBreakdown) && insights.ownerBreakdown.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {insights.ownerBreakdown.map((ob) => (
+                    <div
+                      key={ob.owner}
+                      className="rounded-2xl p-3 border"
+                      style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                          Atas Nama {ob.owner}
+                        </span>
+                        <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                          {ob.count} dompet
+                        </span>
+                      </div>
+                      <p className="font-display font-bold text-base tabular-nums mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                        {formatRp(ob.netWorth, { masked: hideBalances })}
+                      </p>
+                      <p className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                        Cash tunai: {formatRp(ob.cash, { masked: hideBalances })}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <AssetBubbleChart
                 allocation={insights.assetAllocation}
                 hideBalances={hideBalances}

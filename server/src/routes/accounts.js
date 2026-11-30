@@ -42,11 +42,12 @@ router.post('/', (req, res, next) => {
     const sortOrder = parsed.sort_order || Number(maxOrder?.m || 0) + 1;
 
     db.prepare(`
-      INSERT INTO accounts (id, name, provider, type, balance, credit_limit, color_theme, note, sort_order, is_demo, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+      INSERT INTO accounts (id, name, owner, provider, type, balance, credit_limit, color_theme, note, sort_order, is_demo, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
     `).run(
       id,
       parsed.name,
+      parsed.owner || 'Taka',
       parsed.provider,
       parsed.type,
       parsed.balance,
@@ -83,11 +84,12 @@ router.put('/:id', (req, res, next) => {
 
     db.prepare(`
       UPDATE accounts SET
-        name = ?, provider = ?, type = ?, balance = ?, credit_limit = ?,
+        name = ?, owner = ?, provider = ?, type = ?, balance = ?, credit_limit = ?,
         color_theme = ?, note = ?, sort_order = ?, updated_at = ?
       WHERE id = ?
     `).run(
       parsed.name ?? existing.name,
+      parsed.owner ?? existing.owner ?? 'Taka',
       parsed.provider ?? existing.provider,
       parsed.type ?? existing.type,
       parsed.balance ?? existing.balance,
@@ -137,6 +139,52 @@ router.delete('/:id', (req, res) => {
 
   res.json({
     deletedId: existing.id,
+    accounts,
+    summary: computeNetWorthSummary(accounts)
+  });
+});
+
+router.post('/preset-couple', (req, res) => {
+  const owners = Array.isArray(req.body?.owners) && req.body.owners.length > 0
+    ? req.body.owners
+    : ['Taka', 'Salsa'];
+  const now = nowIso();
+  const maxOrderRow = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM accounts').get();
+  let sortOrder = Number(maxOrderRow?.m || 0);
+  const presetsPerPerson = [
+    { suffix: 'BCA', provider: 'BCA', type: 'bank', color_theme: 'bca', note: 'Rekening BCA utama' },
+    { suffix: 'SeaBank', provider: 'SeaBank', type: 'savings', color_theme: 'seabank', note: 'Tabungan SeaBank' },
+    { suffix: 'GoPay', provider: 'GoPay', type: 'ewallet', color_theme: 'gopay', note: 'Dompet digital GoPay' },
+    { suffix: 'DANA', provider: 'DANA', type: 'ewallet', color_theme: 'dana', note: 'Dompet digital DANA' },
+    { suffix: 'Cash Tunai', provider: 'Uang Tunai', type: 'cash', color_theme: 'sage', note: 'Uang tunai yang dipegang' }
+  ];
+  const existing = db.prepare('SELECT name, owner, provider FROM accounts').all();
+  const insertStmt = db.prepare(`
+    INSERT INTO accounts (id, name, owner, provider, type, balance, credit_limit, color_theme, note, sort_order, is_demo, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, 0, ?, ?)
+  `);
+  let createdCount = 0;
+  for (const rawOwner of owners) {
+    const owner = String(rawOwner || '').trim();
+    if (!owner) continue;
+    for (const p of presetsPerPerson) {
+      const fullName = `${p.suffix} ${owner}`;
+      const dup = existing.some(
+        (a) =>
+          String(a.owner || '').toLowerCase() === owner.toLowerCase() &&
+          (String(a.provider || '').toLowerCase() === p.provider.toLowerCase() ||
+            String(a.name || '').toLowerCase() === fullName.toLowerCase())
+      );
+      if (dup) continue;
+      sortOrder += 1;
+      insertStmt.run(newId(), fullName, owner, p.provider, p.type, p.color_theme, `${p.note} (${owner})`, sortOrder, now, now);
+      createdCount += 1;
+    }
+  }
+  const accounts = db.prepare('SELECT * FROM accounts ORDER BY sort_order ASC, created_at ASC').all();
+  triggerAutoSync();
+  res.status(201).json({
+    createdCount,
     accounts,
     summary: computeNetWorthSummary(accounts)
   });

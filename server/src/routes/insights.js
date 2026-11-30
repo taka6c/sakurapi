@@ -55,9 +55,12 @@ router.get('/', (req, res) => {
   const assetAllocation = positiveAccounts.map((a) => {
     const amount = Number(a.balance);
     const percent = positiveTotal > 0 ? Math.round((amount / positiveTotal) * 1000) / 10 : 0;
+    const owner = a.owner || 'Taka';
+    const displayName = a.name.toLowerCase().includes(owner.toLowerCase()) ? a.name : `${a.name} (${owner})`;
     return {
       id: a.id,
-      name: a.name,
+      name: displayName,
+      owner,
       provider: a.provider,
       type: a.type,
       color_theme: a.color_theme,
@@ -65,6 +68,24 @@ router.get('/', (req, res) => {
       percent
     };
   });
+
+  const ownerSummaryMap = new Map();
+  for (const acc of accounts) {
+    const owner = acc.owner || 'Taka';
+    if (!ownerSummaryMap.has(owner)) {
+      ownerSummaryMap.set(owner, { owner, assets: 0, liabilities: 0, cash: 0, count: 0 });
+    }
+    const entry = ownerSummaryMap.get(owner);
+    const bal = Number(acc.balance || 0);
+    if (bal >= 0) entry.assets += bal;
+    else entry.liabilities += Math.abs(bal);
+    if (acc.type === 'cash') entry.cash += bal;
+    entry.count += 1;
+  }
+  const ownerBreakdown = Array.from(ownerSummaryMap.values()).map((o) => ({
+    ...o,
+    netWorth: o.assets - o.liabilities
+  }));
 
   const categoryRows = db.prepare(`
     SELECT category, COALESCE(SUM(amount), 0) AS spent
@@ -146,6 +167,7 @@ router.get('/', (req, res) => {
     monthSavings,
     monthNetDelta,
     assetAllocation,
+    ownerBreakdown,
     categoryBreakdown,
     dailyTrend14d,
     cashflow6m

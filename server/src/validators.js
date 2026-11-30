@@ -5,6 +5,7 @@ const monthRegex = /^\d{4}-\d{2}$/;
 
 export const accountSchema = z.object({
   name: z.string().trim().min(1, 'Nama dompet wajib diisi').max(60),
+  owner: z.string().trim().min(1).max(40).optional().default('Taka'),
   provider: z.string().trim().max(50).optional().default(''),
   type: z.enum(['bank', 'ewallet', 'cash', 'credit', 'savings']),
   balance: z.coerce.number().finite('Saldo harus berupa angka valid').default(0),
@@ -93,6 +94,7 @@ export const settingsUpdateSchema = z.object({
   sheets_service_email: z.string().trim().max(200).optional(),
   sheets_private_key: z.string().max(10000).optional(),
   sheets_auto_sync: z.boolean().optional(),
+  wallet_owners: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   custom_expense_categories: z.array(z.string().trim().min(1).max(50)).max(60).optional(),
   custom_income_categories: z.array(z.string().trim().min(1).max(50)).max(60).optional()
 });

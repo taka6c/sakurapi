@@ -14,7 +14,7 @@ import { triggerAutoSync } from '../sheetsSync.js';
 const router = Router();
 
 function enrichTransactions(rows) {
-  const accounts = db.prepare('SELECT id, name, color_theme, type FROM accounts').all();
+  const accounts = db.prepare('SELECT id, name, owner, color_theme, type FROM accounts').all();
   const goals = db.prepare('SELECT id, name FROM goals').all();
   const accMap = new Map(accounts.map((a) => [a.id, a]));
   const goalMap = new Map(goals.map((g) => [g.id, g.name]));
@@ -22,8 +22,10 @@ function enrichTransactions(rows) {
   return rows.map((tx) => ({
     ...tx,
     account_name: accMap.get(tx.account_id)?.name || 'Dompet dihapus',
+    account_owner: accMap.get(tx.account_id)?.owner || '',
     account_color: accMap.get(tx.account_id)?.color_theme || 'sage',
     to_account_name: tx.to_account_id ? (accMap.get(tx.to_account_id)?.name || 'Dompet dihapus') : null,
+    to_account_owner: tx.to_account_id ? (accMap.get(tx.to_account_id)?.owner || '') : '',
     goal_name: tx.goal_id ? (goalMap.get(tx.goal_id) || 'Target dihapus') : null
   }));
 }

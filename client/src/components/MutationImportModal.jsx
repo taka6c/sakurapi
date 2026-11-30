@@ -1,10 +1,12 @@
 import { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
+  formatAccountOptionLabel,
   formatRp,
   getCurrentMonth,
   getExpenseCategories,
   getIncomeCategories,
+  groupAccountsByOwner,
   shiftMonth
 } from '../lib/formatters.js';
 import {
@@ -53,6 +55,7 @@ export default function MutationImportModal({
 
   const expenseCategories = getExpenseCategories(settings);
   const incomeCategories = getIncomeCategories(settings);
+  const accountGroups = groupAccountsByOwner(accounts, settings);
 
   useEffect(() => {
     if (!open) return;
@@ -230,6 +233,64 @@ export default function MutationImportModal({
     );
   }
 
+  function handleConvertInternalTransfers() {
+    const sourceAcc = accounts.find((a) => a.id === sourceAccountId);
+    const sourceOwner = String(sourceAcc?.owner || 'Taka').toUpperCase();
+
+    setRows((prev) =>
+      prev.map((row) => {
+        if (row.type !== 'expense') return row;
+        const noteUpper = String(row.note || '').toUpperCase();
+        let targetAcc = null;
+
+        // 1. ATM withdrawal -> same owner's Cash Tunai wallet
+        if (noteUpper.includes('TARIKAN TUNAI ATM') || noteUpper.includes('TARIKAN ATM')) {
+          targetAcc = accounts.find(
+            (a) => a.id !== sourceAccountId && a.type === 'cash' && String(a.owner || '').toUpperCase() === sourceOwner
+          ) || accounts.find((a) => a.id !== sourceAccountId && a.type === 'cash');
+        }
+
+        // 2. GoPay / DANA / SeaBank top-up -> same owner's e-wallet
+        if (!targetAcc) {
+          for (const key of ['GOPAY', 'DANA', 'SEABANK', 'OVO', 'SHOPEEPAY']) {
+            if (noteUpper.includes(key) && /(TOPUP|TOP UP|ISI SALDO|39010|70001)/.test(noteUpper)) {
+              targetAcc = accounts.find(
+                (a) =>
+                  a.id !== sourceAccountId &&
+                  String(a.owner || '').toUpperCase() === sourceOwner &&
+                  (String(a.provider || '').toUpperCase().includes(key) || String(a.name || '').toUpperCase().includes(key))
+              );
+              if (targetAcc) break;
+            }
+          }
+        }
+
+        // 3. Transfer to partner's name (e.g. SALSABILA -> Salsa's BCA / primary bank)
+        if (!targetAcc) {
+          const otherOwners = accounts
+            .filter((a) => a.id !== sourceAccountId && String(a.owner || '').toUpperCase() !== sourceOwner);
+          for (const acc of otherOwners) {
+            const ownerUpper = String(acc.owner || '').toUpperCase();
+            if (ownerUpper.length >= 3 && noteUpper.includes(ownerUpper)) {
+              targetAcc = otherOwners.find(
+                (a) => String(a.owner || '').toUpperCase() === ownerUpper && a.type === 'bank'
+              ) || acc;
+              break;
+            }
+          }
+        }
+
+        if (!targetAcc) return row;
+        return {
+          ...row,
+          type: 'transfer',
+          category: 'Transfer Saldo',
+          to_account_id: targetAcc.id
+        };
+      })
+    );
+  }
+
   function removeRow(id) {
     setRows((prev) => prev.filter((r) => r.id !== id));
   }
@@ -349,10 +410,14 @@ export default function MutationImportModal({
                   className="w-full min-h-11 px-3.5 rounded-xl border text-sm font-bold"
                   style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
                 >
-                  {accounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name} (Saldo kini: {formatRp(acc.balance)})
-                    </option>
+                  {accountGroups.map((g) => (
+                    <optgroup key={g.owner} label={`Dompet ${g.owner}`}>
+                      {g.accounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {formatAccountOptionLabel(acc)}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>
@@ -594,7 +659,17 @@ export default function MutationImportModal({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {accounts.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={handleConvertInternalTransfers}
+                      className="min-h-9 px-3 py-1 rounded-xl text-xs font-bold border"
+                      style={{ backgroundColor: 'var(--sage-soft)', borderColor: 'var(--sage-600)', color: 'var(--text-primary)' }}
+                    >
+                      Tandai Otomatis Transfer Pasangan / TopUp / Tarik ATM
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setRows((prev) => prev.map((r) => ({ ...r, selected: true })))}
@@ -672,13 +747,19 @@ export default function MutationImportModal({
                             className="w-full min-h-9 px-2 rounded-lg border text-xs font-semibold"
                             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
                           >
-                            {accounts
-                              .filter((a) => a.id !== sourceAccountId)
-                              .map((acc) => (
-                                <option key={acc.id} value={acc.id}>
-                                  Ke: {acc.name}
-                                </option>
-                              ))}
+                            {accountGroups.map((g) => {
+                              const targets = g.accounts.filter((a) => a.id !== sourceAccountId);
+                              if (targets.length === 0) return null;
+                              return (
+                                <optgroup key={g.owner} label={`Dompet ${g.owner}`}>
+                                  {targets.map((acc) => (
+                                    <option key={acc.id} value={acc.id}>
+                                      Ke: {formatAccountOptionLabel(acc, { includeBalance: false })}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              );
+                            })}
                           </select>
                         ) : (
                           <select

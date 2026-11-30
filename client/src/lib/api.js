@@ -59,6 +59,10 @@ export const api = {
   health: () => call(() => request('/api/health'), async () => ({ status: 'ok', mode: 'cloud' })),
   getAccounts: () => call(() => request('/api/accounts'), () => cloudApi.getAccounts()),
   createAccount: (body) => call(() => request('/api/accounts', { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.createAccount(body)),
+  createCouplePresetAccounts: (owners) => call(
+    () => request('/api/accounts/preset-couple', { method: 'POST', body: JSON.stringify({ owners }) }),
+    () => cloudApi.createCouplePresetAccounts(owners)
+  ),
   updateAccount: (id, body) => call(() => request(`/api/accounts/${id}`, { method: 'PUT', body: JSON.stringify(body) }), () => cloudApi.updateAccount(id, body)),
   deleteAccount: (id, force = false) => call(() => request(`/api/accounts/${id}${force ? '?force=true' : ''}`, { method: 'DELETE' }), () => cloudApi.deleteAccount(id)),
 

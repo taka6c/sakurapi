@@ -43,7 +43,7 @@ export default function App() {
   const [alarms, setAlarms] = useState([]);
 
   const [quickLogState, setQuickLogState] = useState({ open: false, type: 'expense', editingTx: null });
-  const [accountModalState, setAccountModalState] = useState({ open: false, editingAccount: null });
+  const [accountModalState, setAccountModalState] = useState({ open: false, editingAccount: null, defaultOwner: '' });
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [alarmModalOpen, setAlarmModalOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -194,9 +194,25 @@ export default function App() {
       notify('Dompet berhasil diperbarui.', 'success');
     } else {
       await api.createAccount(payload);
-      notify('Dompet baru ditambahkan.', 'success');
+      notify(`Dompet baru atas nama ${payload.owner || 'Anda'} ditambahkan.`, 'success');
     }
     await refreshAll(month);
+  }
+
+  async function handleSetupCoupleWallets(customOwners) {
+    const ownersToCreate = Array.isArray(customOwners) && customOwners.length > 0
+      ? customOwners
+      : ['Taka', 'Salsa'];
+    const res = await api.createCouplePresetAccounts(ownersToCreate);
+    await refreshAll(month);
+    if (res.createdCount > 0) {
+      notify(
+        `${res.createdCount} dompet (BCA, SeaBank, GoPay, DANA, & Cash Tunai) untuk ${ownersToCreate.join(' & ')} berhasil dibuat! Tinggal sesuaikan saldonya.`,
+        'success'
+      );
+    } else {
+      notify('Seluruh paket dompet BCA, SeaBank, GoPay, DANA, dan Cash untuk Taka & Salsa sudah lengkap.', 'info');
+    }
   }
 
   async function handleDeleteAccount(id) {
@@ -353,8 +369,9 @@ export default function App() {
                   settings={settings}
                   hideBalances={hideBalances}
                   onToggleHide={() => setHideBalances((v) => !v)}
-                  onAddAccount={() => setAccountModalState({ open: true, editingAccount: null })}
-                  onEditAccount={(acc) => setAccountModalState({ open: true, editingAccount: acc })}
+                  onAddAccount={(ownerName = '') => setAccountModalState({ open: true, editingAccount: null, defaultOwner: ownerName })}
+                  onEditAccount={(acc) => setAccountModalState({ open: true, editingAccount: acc, defaultOwner: acc.owner || '' })}
+                  onSetupCoupleWallets={handleSetupCoupleWallets}
                   onOpenQuickLog={handleOpenQuickLog}
                   onOpenImport={() => setImportModalOpen(true)}
                   onEditTransaction={handleEditTransaction}
@@ -387,6 +404,7 @@ export default function App() {
                 <GoalsPage
                   goalsData={goalsData}
                   accounts={accounts}
+                  settings={settings}
                   hideBalances={hideBalances}
                   onCreateGoal={handleCreateGoal}
                   onUpdateGoal={handleUpdateGoal}
@@ -411,6 +429,7 @@ export default function App() {
                 <TransactionsPage
                   transactions={transactions}
                   accounts={accounts}
+                  settings={settings}
                   hideBalances={hideBalances}
                   onOpenQuickLog={handleOpenQuickLog}
                   onOpenImport={() => setImportModalOpen(true)}
@@ -428,6 +447,7 @@ export default function App() {
                   onSaveSettings={handleSaveSettings}
                   onAddCustomCategory={handleAddCustomCategory}
                   onRemoveCustomCategory={handleRemoveCustomCategory}
+                  onSetupCoupleWallets={handleSetupCoupleWallets}
                   onTestAlarm={handleTestAlarm}
                   onSyncNow={handleSyncNow}
                   onPullSheets={handlePullSheets}
@@ -456,7 +476,10 @@ export default function App() {
       <AccountModal
         open={accountModalState.open}
         editingAccount={accountModalState.editingAccount}
-        onClose={() => setAccountModalState({ open: false, editingAccount: null })}
+        defaultOwner={accountModalState.defaultOwner}
+        settings={settings}
+        accounts={accounts}
+        onClose={() => setAccountModalState({ open: false, editingAccount: null, defaultOwner: '' })}
         onSave={handleSaveAccount}
         onDelete={handleDeleteAccount}
       />

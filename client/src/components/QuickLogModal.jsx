@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  formatAccountOptionLabel,
   getExpenseCategories,
   getIncomeCategories,
   formatRp,
-  getTodayDate
+  getTodayDate,
+  groupAccountsByOwner
 } from '../lib/formatters.js';
 import { unlockAudio } from '../lib/alarmAudio.js';
 import { TransferIcon, PlusIcon } from './Icons.jsx';
@@ -26,6 +28,7 @@ export default function QuickLogModal({
 }) {
   const expenseCategories = getExpenseCategories(settings);
   const incomeCategories = getIncomeCategories(settings);
+  const accountGroups = groupAccountsByOwner(accounts, settings);
 
   const [type, setType] = useState(initialType);
   const [amount, setAmount] = useState('');
@@ -349,10 +352,14 @@ export default function QuickLogModal({
                       color: 'var(--text-primary)'
                     }}
                   >
-                    {accounts.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.name} ({formatRp(acc.balance)})
-                      </option>
+                    {accountGroups.map((g) => (
+                      <optgroup key={g.owner} label={`Dompet ${g.owner}`}>
+                        {g.accounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {formatAccountOptionLabel(acc)}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </div>
@@ -392,10 +399,14 @@ export default function QuickLogModal({
                       color: 'var(--text-primary)'
                     }}
                   >
-                    {accounts.map((acc) => (
-                      <option key={acc.id} value={acc.id} disabled={acc.id === accountId}>
-                        {acc.name} ({formatRp(acc.balance)}){acc.id === accountId ? ' - [Dompet Asal]' : ''}
-                      </option>
+                    {accountGroups.map((g) => (
+                      <optgroup key={g.owner} label={`Dompet ${g.owner}`}>
+                        {g.accounts.map((acc) => (
+                          <option key={acc.id} value={acc.id} disabled={acc.id === accountId}>
+                            {formatAccountOptionLabel(acc)}{acc.id === accountId ? ' - [Dompet Asal]' : ''}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </div>
@@ -491,10 +502,14 @@ export default function QuickLogModal({
                       color: 'var(--text-primary)'
                     }}
                   >
-                    {accounts.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.name} ({formatRp(acc.balance)})
-                      </option>
+                    {accountGroups.map((g) => (
+                      <optgroup key={g.owner} label={`Dompet ${g.owner}`}>
+                        {g.accounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {formatAccountOptionLabel(acc)}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </div>

@@ -99,10 +99,16 @@ db.exec(`
   );
 `);
 
+const accountColumns = db.prepare("PRAGMA table_info('accounts')").all();
+if (!accountColumns.some((c) => c.name === 'owner')) {
+  db.exec("ALTER TABLE accounts ADD COLUMN owner TEXT NOT NULL DEFAULT 'Taka'");
+}
+
 const DEFAULT_SETTINGS = {
-  profile_name: 'Pengguna SakuRapi',
-  profile_initials: 'SR',
+  profile_name: 'Taka & Salsa',
+  profile_initials: 'TS',
   profile_avatar: '',
+  wallet_owners: '["Taka","Salsa","Bersama"]',
   daily_budget_limit: '150000',
   daily_alarm_enabled: 'true',
   daily_alarm_warning_80: 'true',

@@ -89,9 +89,31 @@ async function getGoogleAccessToken(serviceEmail, rawPrivateKey) {
   return data.access_token;
 }
 
+function encodeNoteWithOwner(note = '', owner = '') {
+  const cleanNote = String(note || '').replace(/^\[Pemilik:\s*[^\]]+\]\s*/i, '').trim();
+  const cleanOwner = String(owner || '').trim();
+  if (!cleanOwner) return cleanNote;
+  return cleanNote ? `[Pemilik: ${cleanOwner}] ${cleanNote}` : `[Pemilik: ${cleanOwner}]`;
+}
+
+function decodeOwnerFromNote(rawNote = '', fallbackOwner = 'Taka') {
+  const s = String(rawNote || '');
+  const m = s.match(/^\[Pemilik:\s*([^\]]+)\]\s*(.*)$/i);
+  if (m) {
+    return { owner: m[1].trim() || fallbackOwner, note: (m[2] || '').trim() };
+  }
+  return { owner: fallbackOwner, note: s.trim() };
+}
+
 export function buildDatasetsFromDb() {
   const accounts = db.prepare('SELECT * FROM accounts ORDER BY sort_order ASC, created_at ASC').all();
-  const accountNameById = new Map(accounts.map((a) => [a.id, a.name]));
+  const accountNameById = new Map(
+    accounts.map((a) => {
+      const owner = a.owner || 'Taka';
+      const label = a.name.toLowerCase().includes(owner.toLowerCase()) ? a.name : `[${owner}] ${a.name}`;
+      return [a.id, label];
+    })
+  );
 
   const transactions = db.prepare('SELECT * FROM transactions ORDER BY occurred_date DESC, occurred_at DESC').all();
   const budgets = db.prepare('SELECT * FROM budgets ORDER BY month DESC, category ASC').all();
@@ -122,7 +144,7 @@ export function buildDatasetsFromDb() {
       Number(a.balance),
       Number(a.credit_limit || 0),
       a.color_theme || 'sage',
-      a.note || '',
+      encodeNoteWithOwner(a.note || '', a.owner || 'Taka'),
       Number(a.sort_order || 0),
       a.updated_at
     ]),
@@ -367,10 +389,10 @@ export async function pullFromSheets() {
   withTransaction(() => {
     const dompetRows = Array.isArray(datasets.Dompet) ? datasets.Dompet : [];
     const upsertAcc = db.prepare(`
-      INSERT INTO accounts (id, name, provider, type, balance, credit_limit, color_theme, note, sort_order, is_demo, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+      INSERT INTO accounts (id, name, owner, provider, type, balance, credit_limit, color_theme, note, sort_order, is_demo, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
-        name = excluded.name, provider = excluded.provider, type = excluded.type,
+        name = excluded.name, owner = excluded.owner, provider = excluded.provider, type = excluded.type,
         balance = excluded.balance, credit_limit = excluded.credit_limit,
         color_theme = excluded.color_theme, note = excluded.note,
         sort_order = excluded.sort_order, updated_at = excluded.updated_at
@@ -378,10 +400,11 @@ export async function pullFromSheets() {
     for (const r of dompetRows) {
       if (!r[0] || !r[1]) continue;
       const validType = ['bank', 'ewallet', 'cash', 'credit', 'savings'].includes(r[3]) ? r[3] : 'bank';
+      const decoded = decodeOwnerFromNote(String(r[7] || ''), 'Taka');
       upsertAcc.run(
-        String(r[0]), String(r[1]), String(r[2] || ''), validType,
+        String(r[0]), String(r[1]), decoded.owner, String(r[2] || ''), validType,
         Number(r[4]) || 0, Number(r[5]) || 0, String(r[6] || 'sage'),
-        String(r[7] || ''), Number(r[8]) || 0, now, String(r[9] || now)
+        decoded.note, Number(r[8]) || 0, now, String(r[9] || now)
       );
       imported.Dompet += 1;
     }

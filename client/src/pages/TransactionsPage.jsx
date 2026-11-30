@@ -1,11 +1,19 @@
 import { useMemo, useState } from 'react';
-import { formatDateIndo, formatRp, formatTimeShort } from '../lib/formatters.js';
+import {
+  formatAccountOptionLabel,
+  formatDateIndo,
+  formatRp,
+  formatTimeShort,
+  getWalletOwners,
+  groupAccountsByOwner
+} from '../lib/formatters.js';
 import { CategoryBadgeGlyph, DownloadIcon, EditIcon, LedgerIcon, PlusIcon, TrashIcon } from '../components/Icons.jsx';
 import { EmptyState } from '../components/StateViews.jsx';
 
 export default function TransactionsPage({
   transactions = [],
   accounts = [],
+  settings = {},
   hideBalances,
   onOpenQuickLog,
   onOpenImport,
@@ -13,8 +21,12 @@ export default function TransactionsPage({
   onDeleteTransaction
 }) {
   const [search, setSearch] = useState('');
+  const [ownerFilter, setOwnerFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [accountFilter, setAccountFilter] = useState('all');
+
+  const walletOwners = useMemo(() => getWalletOwners(settings, accounts), [settings, accounts]);
+  const accountGroups = useMemo(() => groupAccountsByOwner(accounts, settings), [accounts, settings]);
 
   function handleDownloadCsv() {
     const header = ['Tanggal', 'Waktu', 'Tipe', 'Kategori', 'Nominal (Rp)', 'Dompet', 'Dompet Tujuan', 'Target Tabungan', 'Catatan', 'Status Sync'];
@@ -48,16 +60,22 @@ export default function TransactionsPage({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const ownerLower = ownerFilter.toLowerCase();
     return transactions.filter((tx) => {
+      if (ownerFilter !== 'all') {
+        const srcOwner = (tx.account_owner || '').toLowerCase();
+        const dstOwner = (tx.to_account_owner || '').toLowerCase();
+        if (srcOwner !== ownerLower && dstOwner !== ownerLower) return false;
+      }
       if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
       if (accountFilter !== 'all' && tx.account_id !== accountFilter && tx.to_account_id !== accountFilter) return false;
       if (q) {
-        const hay = `${tx.category} ${tx.note} ${tx.account_name} ${tx.to_account_name || ''}`.toLowerCase();
+        const hay = `${tx.category} ${tx.note} ${tx.account_name} ${tx.account_owner || ''} ${tx.to_account_name || ''} ${tx.to_account_owner || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [transactions, search, typeFilter, accountFilter]);
+  }, [transactions, search, ownerFilter, typeFilter, accountFilter]);
 
   const groupedByDate = useMemo(() => {
     const map = new Map();
@@ -121,7 +139,7 @@ export default function TransactionsPage({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label htmlFor="filter-search" className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
               Cari Catatan atau Kategori
@@ -135,6 +153,24 @@ export default function TransactionsPage({
               className="w-full min-h-11 px-3.5 rounded-xl border text-sm"
               style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
             />
+          </div>
+
+          <div>
+            <label htmlFor="filter-owner" className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Atas Nama Orang
+            </label>
+            <select
+              id="filter-owner"
+              value={ownerFilter}
+              onChange={(e) => setOwnerFilter(e.target.value)}
+              className="w-full min-h-11 px-3.5 rounded-xl border text-sm font-medium"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            >
+              <option value="all">Semua (Gabungan)</option>
+              {walletOwners.map((person) => (
+                <option key={person} value={person}>{person}</option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -158,7 +194,7 @@ export default function TransactionsPage({
 
           <div>
             <label htmlFor="filter-account" className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-              Dompet
+              Dompet / Rekening
             </label>
             <select
               id="filter-account"
@@ -168,8 +204,14 @@ export default function TransactionsPage({
               style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
             >
               <option value="all">Semua Dompet</option>
-              {accounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>{acc.name}</option>
+              {accountGroups.map((g) => (
+                <optgroup key={g.owner} label={`Dompet ${g.owner}`}>
+                  {g.accounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {formatAccountOptionLabel(acc, { includeBalance: false })}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </div>
@@ -190,6 +232,7 @@ export default function TransactionsPage({
           actionLabel="Reset Filter"
           onAction={() => {
             setSearch('');
+            setOwnerFilter('all');
             setTypeFilter('all');
             setAccountFilter('all');
           }}
@@ -240,8 +283,12 @@ export default function TransactionsPage({
                             </span>
                           </div>
                           <p className="text-xs break-words mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                            {tx.account_name}
-                            {tx.to_account_name ? ` -> ${tx.to_account_name}` : ''}
+                            {tx.account_owner && !(tx.account_name || '').toLowerCase().includes(tx.account_owner.toLowerCase())
+                              ? `[${tx.account_owner}] ${tx.account_name}`
+                              : tx.account_name}
+                            {tx.to_account_name
+                              ? ` -> ${tx.to_account_owner && !tx.to_account_name.toLowerCase().includes(tx.to_account_owner.toLowerCase()) ? `[${tx.to_account_owner}] ${tx.to_account_name}` : tx.to_account_name}`
+                              : ''}
                             {tx.goal_name ? ` -> Target: ${tx.goal_name}` : ''}
                             {tx.note ? ` | ${tx.note}` : ''}
                           </p>

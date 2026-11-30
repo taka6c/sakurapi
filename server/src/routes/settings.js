@@ -49,6 +49,7 @@ function buildPublicSettings() {
     sheets_last_sync: s.sheets_last_sync || '',
     sheets_last_error: s.sheets_last_error || '',
     demo_mode: s.demo_mode === 'true',
+    wallet_owners: parseJsonArray(s.wallet_owners || '["Taka","Salsa","Bersama"]'),
     custom_expense_categories: parseJsonArray(s.custom_expense_categories),
     custom_income_categories: parseJsonArray(s.custom_income_categories)
   };

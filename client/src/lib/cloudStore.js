@@ -1,9 +1,31 @@
-import { getTodayDate, getCurrentMonth, shiftMonth } from './formatters.js';
+import { DEFAULT_WALLET_OWNERS, getTodayDate, getCurrentMonth, shiftMonth } from './formatters.js';
 
 const STORAGE_KEY = 'sakurapi_cloud_db_v1';
 const DEFAULT_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbztVpi8Nkuno8XxYD69qizp3hEInTxvMbLe_l7G8rBGYnS6cxANu2fyEueFgYXVEQa7kg/exec';
 
 const SHORT_MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function encodeNoteWithOwner(note = '', owner = '') {
+  const cleanNote = String(note || '').replace(/^\[Pemilik:\s*[^\]]+\]\s*/i, '').trim();
+  const cleanOwner = String(owner || '').trim();
+  if (!cleanOwner) return cleanNote;
+  return cleanNote ? `[Pemilik: ${cleanOwner}] ${cleanNote}` : `[Pemilik: ${cleanOwner}]`;
+}
+
+function decodeOwnerFromNote(rawNote = '', fallbackOwner = 'Taka') {
+  const s = String(rawNote || '');
+  const m = s.match(/^\[Pemilik:\s*([^\]]+)\]\s*(.*)$/i);
+  if (m) {
+    return {
+      owner: m[1].trim() || fallbackOwner,
+      note: (m[2] || '').trim()
+    };
+  }
+  return {
+    owner: fallbackOwner,
+    note: s.trim()
+  };
+}
 
 function newId() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -36,9 +58,10 @@ function getDefaultState() {
     alarms: [],
     hydratedFromSheets: false,
     settings: {
-      profile_name: 'Pengguna SakuRapi',
-      profile_initials: 'SR',
+      profile_name: 'Taka & Salsa',
+      profile_initials: 'TS',
       profile_avatar: '',
+      wallet_owners: [...DEFAULT_WALLET_OWNERS],
       daily_budget_limit: 150000,
       daily_alarm_enabled: true,
       daily_alarm_warning_80: true,
@@ -66,12 +89,24 @@ function loadState() {
     if (!raw) return getDefaultState();
     const parsed = JSON.parse(raw);
     const def = getDefaultState();
+    const owners = Array.isArray(parsed.settings?.wallet_owners) && parsed.settings.wallet_owners.length > 0
+      ? parsed.settings.wallet_owners
+      : def.settings.wallet_owners;
+    const defaultOwner = owners[0] || 'Taka';
+    const normalizedAccounts = Array.isArray(parsed.accounts)
+      ? parsed.accounts.map((a) => ({
+          ...a,
+          owner: String(a.owner || '').trim() || defaultOwner
+        }))
+      : [];
     return {
       ...def,
       ...parsed,
+      accounts: normalizedAccounts,
       settings: {
         ...def.settings,
         ...(parsed.settings || {}),
+        wallet_owners: owners,
         sheets_webhook_url: parsed.settings?.sheets_webhook_url || DEFAULT_WEBHOOK_URL,
         sheets_mode: parsed.settings?.sheets_mode || 'apps_script'
       }
@@ -176,13 +211,22 @@ function applyTransactionBalance(state, tx, direction = 1) {
 function enrichTransactions(state, rows) {
   const accMap = new Map(state.accounts.map((a) => [a.id, a]));
   const goalMap = new Map(state.goals.map((g) => [g.id, g.name]));
-  return rows.map((tx) => ({
-    ...tx,
-    account_name: accMap.get(tx.account_id)?.name || 'Dompet dihapus',
-    account_color: accMap.get(tx.account_id)?.color_theme || 'sage',
-    to_account_name: tx.to_account_id ? (accMap.get(tx.to_account_id)?.name || 'Dompet dihapus') : null,
-    goal_name: tx.goal_id ? (goalMap.get(tx.goal_id) || 'Target dihapus') : null
-  }));
+  const defaultOwner = state.settings?.wallet_owners?.[0] || 'Taka';
+  return rows.map((tx) => {
+    const src = accMap.get(tx.account_id);
+    const dst = tx.to_account_id ? accMap.get(tx.to_account_id) : null;
+    const srcOwner = src?.owner || defaultOwner;
+    const dstOwner = dst?.owner || defaultOwner;
+    return {
+      ...tx,
+      account_name: src ? `${src.name}` : 'Dompet dihapus',
+      account_owner: src ? srcOwner : '',
+      account_color: src?.color_theme || 'sage',
+      to_account_name: tx.to_account_id ? (dst ? `${dst.name}` : 'Dompet dihapus') : null,
+      to_account_owner: dst ? dstOwner : '',
+      goal_name: tx.goal_id ? (goalMap.get(tx.goal_id) || 'Target dihapus') : null
+    };
+  });
 }
 
 // Call Google Apps Script using text/plain CORS simple request (no preflight OPTIONS block in browsers)
@@ -210,7 +254,14 @@ async function callAppsScriptDirect(webhookUrl, payload) {
 }
 
 function buildDatasets(state) {
-  const accMap = new Map(state.accounts.map((a) => [a.id, a.name]));
+  const defaultOwner = state.settings?.wallet_owners?.[0] || 'Taka';
+  const accMap = new Map(
+    state.accounts.map((a) => {
+      const owner = a.owner || defaultOwner;
+      const label = a.name.toLowerCase().includes(owner.toLowerCase()) ? a.name : `[${owner}] ${a.name}`;
+      return [a.id, label];
+    })
+  );
   return {
     Transaksi: state.transactions.map((tx) => [
       tx.id,
@@ -235,7 +286,7 @@ function buildDatasets(state) {
       Number(a.balance),
       Number(a.credit_limit || 0),
       a.color_theme || 'sage',
-      a.note || '',
+      encodeNoteWithOwner(a.note || '', a.owner || defaultOwner),
       Number(a.sort_order || 0),
       a.updated_at
     ]),
@@ -339,10 +390,16 @@ export const cloudApi = {
   async createAccount(body) {
     const state = loadState();
     const now = nowIso();
+    const defaultOwner = state.settings?.wallet_owners?.[0] || 'Taka';
+    const cleanOwner = String(body.owner || defaultOwner).trim() || defaultOwner;
+    if (!state.settings.wallet_owners.some((o) => o.toLowerCase() === cleanOwner.toLowerCase())) {
+      state.settings.wallet_owners = [...state.settings.wallet_owners, cleanOwner];
+    }
     const maxOrder = state.accounts.reduce((m, a) => Math.max(m, Number(a.sort_order || 0)), 0);
     const account = {
       id: newId(),
       name: String(body.name || '').trim(),
+      owner: cleanOwner,
       provider: String(body.provider || '').trim(),
       type: body.type || 'bank',
       balance: Number(body.balance) || 0,
@@ -364,13 +421,78 @@ export const cloudApi = {
     };
   },
 
+  async createCouplePresetAccounts(ownerNames = ['Taka', 'Salsa']) {
+    const state = loadState();
+    const now = nowIso();
+    let maxOrder = state.accounts.reduce((m, a) => Math.max(m, Number(a.sort_order || 0)), 0);
+    const presetsPerPerson = [
+      { suffix: 'BCA', provider: 'BCA', type: 'bank', color_theme: 'bca', note: 'Rekening BCA utama' },
+      { suffix: 'SeaBank', provider: 'SeaBank', type: 'savings', color_theme: 'seabank', note: 'Tabungan SeaBank' },
+      { suffix: 'GoPay', provider: 'GoPay', type: 'ewallet', color_theme: 'gopay', note: 'Dompet digital GoPay' },
+      { suffix: 'DANA', provider: 'DANA', type: 'ewallet', color_theme: 'dana', note: 'Dompet digital DANA' },
+      { suffix: 'Cash Tunai', provider: 'Uang Tunai', type: 'cash', color_theme: 'sage', note: 'Uang tunai yang dipegang' }
+    ];
+
+    let createdCount = 0;
+    for (const rawOwner of ownerNames) {
+      const owner = String(rawOwner || '').trim();
+      if (!owner) continue;
+      if (!state.settings.wallet_owners.some((o) => o.toLowerCase() === owner.toLowerCase())) {
+        state.settings.wallet_owners.push(owner);
+      }
+      for (const p of presetsPerPerson) {
+        const fullName = `${p.suffix} ${owner}`;
+        const exists = state.accounts.some(
+          (a) =>
+            String(a.owner || '').toLowerCase() === owner.toLowerCase() &&
+            (String(a.provider || '').toLowerCase() === p.provider.toLowerCase() ||
+              String(a.name || '').toLowerCase() === fullName.toLowerCase())
+        );
+        if (exists) continue;
+        maxOrder += 1;
+        state.accounts.push({
+          id: newId(),
+          name: fullName,
+          owner,
+          provider: p.provider,
+          type: p.type,
+          balance: 0,
+          credit_limit: 0,
+          color_theme: p.color_theme,
+          note: `${p.note} (${owner})`,
+          sort_order: maxOrder,
+          is_demo: 0,
+          created_at: now,
+          updated_at: now
+        });
+        createdCount += 1;
+      }
+    }
+
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      createdCount,
+      accounts: state.accounts,
+      settings: state.settings,
+      summary: computeNetWorthSummary(state.accounts)
+    };
+  },
+
   async updateAccount(id, body) {
     const state = loadState();
     const idx = state.accounts.findIndex((a) => a.id === id);
     if (idx === -1) throw new Error('Dompet tidak ditemukan.');
+    const nextOwner = body.owner !== undefined
+      ? (String(body.owner || '').trim() || state.accounts[idx].owner || 'Taka')
+      : (state.accounts[idx].owner || 'Taka');
+    if (nextOwner && !state.settings.wallet_owners.some((o) => o.toLowerCase() === nextOwner.toLowerCase())) {
+      state.settings.wallet_owners = [...state.settings.wallet_owners, nextOwner];
+    }
     state.accounts[idx] = {
       ...state.accounts[idx],
       ...body,
+      owner: nextOwner,
       balance: body.balance !== undefined ? Number(body.balance) : state.accounts[idx].balance,
       credit_limit: body.credit_limit !== undefined ? Number(body.credit_limit) : state.accounts[idx].credit_limit,
       updated_at: nowIso()
@@ -831,14 +953,38 @@ export const cloudApi = {
       .filter((a) => Number(a.balance) > 0)
       .sort((a, b) => Number(b.balance) - Number(a.balance));
     const positiveTotal = positiveAccounts.reduce((s, a) => s + Number(a.balance), 0);
-    const assetAllocation = positiveAccounts.map((a) => ({
-      id: a.id,
-      name: a.name,
-      provider: a.provider,
-      type: a.type,
-      color_theme: a.color_theme,
-      amount: Number(a.balance),
-      percent: positiveTotal > 0 ? Math.round((Number(a.balance) / positiveTotal) * 1000) / 10 : 0
+    const defaultOwner = state.settings?.wallet_owners?.[0] || 'Taka';
+    const assetAllocation = positiveAccounts.map((a) => {
+      const owner = a.owner || defaultOwner;
+      const displayName = a.name.toLowerCase().includes(owner.toLowerCase()) ? a.name : `${a.name} (${owner})`;
+      return {
+        id: a.id,
+        name: displayName,
+        owner,
+        provider: a.provider,
+        type: a.type,
+        color_theme: a.color_theme,
+        amount: Number(a.balance),
+        percent: positiveTotal > 0 ? Math.round((Number(a.balance) / positiveTotal) * 1000) / 10 : 0
+      };
+    });
+
+    const ownerSummaryMap = new Map();
+    for (const acc of state.accounts) {
+      const owner = acc.owner || defaultOwner;
+      if (!ownerSummaryMap.has(owner)) {
+        ownerSummaryMap.set(owner, { owner, assets: 0, liabilities: 0, cash: 0, count: 0 });
+      }
+      const entry = ownerSummaryMap.get(owner);
+      const bal = Number(acc.balance || 0);
+      if (bal >= 0) entry.assets += bal;
+      else entry.liabilities += Math.abs(bal);
+      if (acc.type === 'cash') entry.cash += bal;
+      entry.count += 1;
+    }
+    const ownerBreakdown = Array.from(ownerSummaryMap.values()).map((o) => ({
+      ...o,
+      netWorth: o.assets - o.liabilities
     }));
 
     const categoryBreakdown = Array.from(catMap.entries())
@@ -896,6 +1042,7 @@ export const cloudApi = {
       monthSavings,
       monthNetDelta: monthIncome - monthExpense,
       assetAllocation,
+      ownerBreakdown,
       categoryBreakdown,
       dailyTrend14d,
       cashflow6m
@@ -992,22 +1139,30 @@ export const cloudApi = {
     const txRows = Array.isArray(datasets.Transaksi) ? datasets.Transaksi : [];
 
     if (dompetRows.length > 0 || txRows.length > 0 || goalRows.length > 0 || budgetRows.length > 0) {
+      const defaultOwner = state.settings?.wallet_owners?.[0] || 'Taka';
       state.accounts = dompetRows
         .filter((r) => r[0] && r[1])
-        .map((r, i) => ({
-          id: String(r[0]),
-          name: String(r[1]),
-          provider: String(r[2] || ''),
-          type: ['bank', 'ewallet', 'cash', 'credit', 'savings'].includes(r[3]) ? r[3] : 'bank',
-          balance: Number(r[4]) || 0,
-          credit_limit: Number(r[5]) || 0,
-          color_theme: String(r[6] || 'sage'),
-          note: String(r[7] || ''),
-          sort_order: Number(r[8]) || i + 1,
-          is_demo: 0,
-          created_at: now,
-          updated_at: String(r[9] || now)
-        }));
+        .map((r, i) => {
+          const decoded = decodeOwnerFromNote(String(r[7] || ''), defaultOwner);
+          if (decoded.owner && !state.settings.wallet_owners.some((o) => o.toLowerCase() === decoded.owner.toLowerCase())) {
+            state.settings.wallet_owners.push(decoded.owner);
+          }
+          return {
+            id: String(r[0]),
+            name: String(r[1]),
+            owner: decoded.owner,
+            provider: String(r[2] || ''),
+            type: ['bank', 'ewallet', 'cash', 'credit', 'savings'].includes(r[3]) ? r[3] : 'bank',
+            balance: Number(r[4]) || 0,
+            credit_limit: Number(r[5]) || 0,
+            color_theme: String(r[6] || 'sage'),
+            note: decoded.note,
+            sort_order: Number(r[8]) || i + 1,
+            is_demo: 0,
+            created_at: now,
+            updated_at: String(r[9] || now)
+          };
+        });
 
       state.goals = goalRows
         .filter((r) => r[0] && r[1])
@@ -1112,35 +1267,46 @@ export const cloudApi = {
     state.budgets = state.budgets.filter((b) => !b.is_demo);
     state.goals = state.goals.filter((g) => !g.is_demo);
 
-    const accBca = newId();
-    const accSeabank = newId();
-    const accMandiri = newId();
-    const accGopay = newId();
-    const accCash = newId();
+    const accBcaTaka = newId();
+    const accSeabankTaka = newId();
+    const accGopayTaka = newId();
+    const accDanaTaka = newId();
+    const accCashTaka = newId();
+
+    const accBcaSalsa = newId();
+    const accSeabankSalsa = newId();
+    const accGopaySalsa = newId();
+    const accDanaSalsa = newId();
+    const accCashSalsa = newId();
 
     state.accounts.push(
-      { id: accBca, name: 'BCA Tahapan', provider: 'BCA', type: 'bank', balance: 18450000, credit_limit: 0, color_theme: 'bca', note: 'Rekening gaji utama', sort_order: 1, is_demo: 1, created_at: now, updated_at: now },
-      { id: accSeabank, name: 'SeaBank Tabungan', provider: 'SeaBank', type: 'savings', balance: 24600000, credit_limit: 0, color_theme: 'seabank', note: 'Dana cadangan harian', sort_order: 2, is_demo: 1, created_at: now, updated_at: now },
-      { id: accMandiri, name: 'Livin Mandiri', provider: 'Mandiri', type: 'bank', balance: 7250000, credit_limit: 0, color_theme: 'mandiri', note: 'Operasional bulanan', sort_order: 3, is_demo: 1, created_at: now, updated_at: now },
-      { id: accGopay, name: 'GoPay Dompet', provider: 'GoPay', type: 'ewallet', balance: 1480000, credit_limit: 0, color_theme: 'gopay', note: 'Transport dan jajan harian', sort_order: 4, is_demo: 1, created_at: now, updated_at: now },
-      { id: accCash, name: 'Dompet Tunai', provider: 'Tunai', type: 'cash', balance: 650000, credit_limit: 0, color_theme: 'sage', note: 'Uang tunai harian', sort_order: 5, is_demo: 1, created_at: now, updated_at: now }
+      { id: accBcaTaka, name: 'BCA Taka', owner: 'Taka', provider: 'BCA', type: 'bank', balance: 8450000, credit_limit: 0, color_theme: 'bca', note: 'Rekening gaji & operasional Taka', sort_order: 1, is_demo: 1, created_at: now, updated_at: now },
+      { id: accSeabankTaka, name: 'SeaBank Taka', owner: 'Taka', provider: 'SeaBank', type: 'savings', balance: 12600000, credit_limit: 0, color_theme: 'seabank', note: 'Tabungan harian Taka', sort_order: 2, is_demo: 1, created_at: now, updated_at: now },
+      { id: accGopayTaka, name: 'GoPay Taka', owner: 'Taka', provider: 'GoPay', type: 'ewallet', balance: 480000, credit_limit: 0, color_theme: 'gopay', note: 'Transport & QRIS Taka', sort_order: 3, is_demo: 1, created_at: now, updated_at: now },
+      { id: accDanaTaka, name: 'DANA Taka', owner: 'Taka', provider: 'DANA', type: 'ewallet', balance: 320000, credit_limit: 0, color_theme: 'dana', note: 'Dompet DANA Taka', sort_order: 4, is_demo: 1, created_at: now, updated_at: now },
+      { id: accCashTaka, name: 'Cash Tunai Taka', owner: 'Taka', provider: 'Uang Tunai', type: 'cash', balance: 450000, credit_limit: 0, color_theme: 'sage', note: 'Uang tunai di dompet Taka', sort_order: 5, is_demo: 1, created_at: now, updated_at: now },
+      { id: accBcaSalsa, name: 'BCA Salsa', owner: 'Salsa', provider: 'BCA', type: 'bank', balance: 6750000, credit_limit: 0, color_theme: 'bca', note: 'Rekening utama Salsa', sort_order: 6, is_demo: 1, created_at: now, updated_at: now },
+      { id: accSeabankSalsa, name: 'SeaBank Salsa', owner: 'Salsa', provider: 'SeaBank', type: 'savings', balance: 9500000, credit_limit: 0, color_theme: 'seabank', note: 'Tabungan bersama & cadangan Salsa', sort_order: 7, is_demo: 1, created_at: now, updated_at: now },
+      { id: accGopaySalsa, name: 'GoPay Salsa', owner: 'Salsa', provider: 'GoPay', type: 'ewallet', balance: 390000, credit_limit: 0, color_theme: 'gopay', note: 'GoFood & transport Salsa', sort_order: 8, is_demo: 1, created_at: now, updated_at: now },
+      { id: accDanaSalsa, name: 'DANA Salsa', owner: 'Salsa', provider: 'DANA', type: 'ewallet', balance: 275000, credit_limit: 0, color_theme: 'dana', note: 'Dompet DANA Salsa', sort_order: 9, is_demo: 1, created_at: now, updated_at: now },
+      { id: accCashSalsa, name: 'Cash Tunai Salsa', owner: 'Salsa', provider: 'Uang Tunai', type: 'cash', balance: 350000, credit_limit: 0, color_theme: 'sage', note: 'Uang tunai yang dipegang Salsa', sort_order: 10, is_demo: 1, created_at: now, updated_at: now }
     );
 
     const goalEmergency = newId();
     state.goals.push(
-      { id: goalEmergency, name: 'Dana Darurat 6 Bulan', icon: 'shield', color: 'sage', target_amount: 45000000, saved_amount: 24600000, deadline: shiftDays(today, 240), priority: 'tinggi', status: 'active', note: 'Target 6x pengeluaran pokok', is_demo: 1, created_at: now, updated_at: now },
-      { id: newId(), name: 'Liburan Keluarga Jogja', icon: 'plane', color: 'sage', target_amount: 8500000, saved_amount: 3900000, deadline: shiftDays(today, 110), priority: 'sedang', status: 'active', note: 'Tiket kereta & penginapan', is_demo: 1, created_at: now, updated_at: now }
+      { id: goalEmergency, name: 'Dana Darurat Bersama', icon: 'shield', color: 'sage', target_amount: 45000000, saved_amount: 22100000, deadline: shiftDays(today, 240), priority: 'tinggi', status: 'active', note: 'Tabungan gabungan Taka & Salsa', is_demo: 1, created_at: now, updated_at: now },
+      { id: newId(), name: 'Liburan Berdua', icon: 'plane', color: 'sage', target_amount: 8500000, saved_amount: 3900000, deadline: shiftDays(today, 110), priority: 'sedang', status: 'active', note: 'Tiket kereta & penginapan', is_demo: 1, created_at: now, updated_at: now }
     );
 
-    for (const [category, amount_limit] of [['Makan & Minum', 2400000], ['Transportasi', 900000], ['Tagihan & Listrik', 1800000], ['Belanja Harian', 1500000]]) {
+    for (const [category, amount_limit] of [['Makan & Minum', 2400000], ['Transportasi', 900000], ['Cicilan & Leasing', 1800000], ['Belanja Harian', 1500000]]) {
       state.budgets.push({ id: newId(), month: currentMonth, category, amount_limit, is_demo: 1, created_at: now, updated_at: now });
     }
 
     state.transactions.push(
-      { id: newId(), type: 'income', amount: 14500000, category: 'Gaji & Bonus', account_id: accBca, to_account_id: null, goal_id: null, note: 'Gaji bulanan bersih', occurred_date: shiftDays(today, -5), occurred_at: `${shiftDays(today, -5)}T09:00:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now },
-      { id: newId(), type: 'expense', amount: 950000, category: 'Tagihan & Listrik', account_id: accMandiri, to_account_id: null, goal_id: null, note: 'Token listrik & internet rumah', occurred_date: shiftDays(today, -3), occurred_at: `${shiftDays(today, -3)}T11:20:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now },
-      { id: newId(), type: 'expense', amount: 48000, category: 'Makan & Minum', account_id: accGopay, to_account_id: null, goal_id: null, note: 'Makan siang kantor', occurred_date: today, occurred_at: `${today}T12:15:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now },
-      { id: newId(), type: 'expense', amount: 37000, category: 'Transportasi', account_id: accCash, to_account_id: null, goal_id: null, note: 'Ojek & parkir', occurred_date: today, occurred_at: `${today}T08:15:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now }
+      { id: newId(), type: 'income', amount: 8500000, category: 'Gaji & Bonus', account_id: accBcaTaka, to_account_id: null, goal_id: null, note: 'Gaji bulanan Taka', occurred_date: shiftDays(today, -5), occurred_at: `${shiftDays(today, -5)}T09:00:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now },
+      { id: newId(), type: 'transfer', amount: 500000, category: 'Transfer Saldo', account_id: accBcaTaka, to_account_id: accBcaSalsa, goal_id: null, note: 'Transfer uang belanja ke BCA Salsa', occurred_date: shiftDays(today, -3), occurred_at: `${shiftDays(today, -3)}T11:20:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now },
+      { id: newId(), type: 'expense', amount: 48000, category: 'Makan & Minum', account_id: accGopaySalsa, to_account_id: null, goal_id: null, note: 'Makan siang Salsa', occurred_date: today, occurred_at: `${today}T12:15:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now },
+      { id: newId(), type: 'expense', amount: 35000, category: 'Transportasi', account_id: accCashTaka, to_account_id: null, goal_id: null, note: 'Bensin & parkir tunai Taka', occurred_date: today, occurred_at: `${today}T08:15:00+07:00`, sync_status: 'pending', is_demo: 1, created_at: now, updated_at: now }
     );
 
     state.settings.demo_mode = true;

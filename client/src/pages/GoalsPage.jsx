@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { GOAL_ICONS, formatCompactRp, formatRp, getTodayDate } from '../lib/formatters.js';
+import {
+  GOAL_ICONS,
+  formatAccountOptionLabel,
+  formatCompactRp,
+  formatRp,
+  getTodayDate,
+  groupAccountsByOwner
+} from '../lib/formatters.js';
 import { EmptyState, Modal } from '../components/StateViews.jsx';
 import { EditIcon, GoalGlyph, PlusIcon, TrashIcon } from '../components/Icons.jsx';
 
@@ -13,12 +20,14 @@ const GOAL_TABS = [
 export default function GoalsPage({
   goalsData,
   accounts,
+  settings = {},
   hideBalances,
   onCreateGoal,
   onUpdateGoal,
   onContributeGoal,
   onDeleteGoal
 }) {
+  const accountGroups = groupAccountsByOwner(accounts, settings);
   const [statusTab, setStatusTab] = useState('active');
   const [formOpen, setFormOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState(null);
@@ -566,10 +575,14 @@ export default function GoalsPage({
                 className="w-full min-h-11 px-3.5 rounded-xl border text-sm font-medium"
                 style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
               >
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name} ({formatRp(acc.balance)})
-                  </option>
+                {accountGroups.map((g) => (
+                  <optgroup key={g.owner} label={`Dompet ${g.owner}`}>
+                    {g.accounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {formatAccountOptionLabel(acc)}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
