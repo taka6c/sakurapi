@@ -23,6 +23,11 @@ export function suggestTransferTarget(tx, accounts = [], settings = {}) {
     );
   }
 
+  // Pembayaran rumah/tagihan/belanja bukan transfer antar dompet pribadi
+  if (/\b(RUMAH|KONTRAKAN|SEWA|KOST|CICILAN|KPR|ANGSURAN|LISTRIK|PLN|PDAM|WIFI|INTERNET|BPJS|PAJAK|QRIS|MERCHANT|INDOMARET|ALFAMART|GOFOOD|GRABFOOD|TAGIHAN)\b/i.test(noteUpper)) {
+    return null;
+  }
+
   // Phone-number routing: Taka (0895378113246) vs Salsa (+62 821-3862-4952)
   const phoneOwner = detectOwnerByPhoneInText(noteUpper, settings);
   const hasAnyPhoneNumber = /\b(?:0?8\d{8,12}|628\d{8,12})\b/.test(noteUpper.replace(/[\s\-+]/g, ''));

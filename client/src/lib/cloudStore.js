@@ -73,6 +73,7 @@ function getDefaultState() {
       wallet_owners: [...DEFAULT_WALLET_OWNERS],
       owner_phones: { ...DEFAULT_OWNER_PHONES },
       partner_phone_reconciled_v1: false,
+      partner_reconciled_v2: false,
       daily_budget_limit: 150000,
       daily_alarm_enabled: true,
       daily_alarm_warning_80: true,
@@ -415,17 +416,29 @@ function reconcilePartnerDataInternal(state) {
     const phoneOwner = detectOwnerByPhoneInText(tx.note || '', state.settings);
 
     if (tx.type === 'transfer') {
+      const toAcc = accMap.get(tx.to_account_id);
+      const isBillOrHousePayment = /\b(RUMAH|KONTRAKAN|SEWA|KOST|CICILAN|KPR|ANGSURAN|LISTRIK|PLN|PDAM|WIFI|INTERNET|BPJS|PAJAK|QRIS|MERCHANT|INDOMARET|ALFAMART|GOFOOD|GRABFOOD|TAGIHAN)\b/i.test(noteUpper);
       const target = suggestTransferTarget({ ...enrichedTx, type: 'expense' }, state.accounts, state.settings);
       const looksLikeExternalTransferOrTopup =
         hasPhone ||
         /(GOPAY|DANA|OVO|SHOPEEPAY|LINKAJA|QRIS|VIRTUAL ACCOUNT|TRSF|BI-FAST|TRANSFER|TF\b|TOP\s*UP|TOPUP|70001|39010)/.test(noteUpper);
 
-      if ((hasPhone && !phoneOwner) || (looksLikeExternalTransferOrTopup && !target)) {
+      const toIsEwalletOrCash = toAcc && (toAcc.type === 'ewallet' || toAcc.type === 'cash' || /GOPAY|DANA/i.test(`${toAcc.provider || ''} ${toAcc.name || ''}`));
+
+      if (
+        isBillOrHousePayment ||
+        (hasPhone && !phoneOwner) ||
+        (toIsEwalletOrCash && !target) ||
+        (looksLikeExternalTransferOrTopup && !target)
+      ) {
         applyTransactionBalance(state, tx, -1);
+        const revertedCat = /\b(RUMAH|KONTRAKAN|SEWA|KOST|CICILAN|KPR|ANGSURAN)\b/i.test(noteUpper)
+          ? 'Cicilan & Leasing'
+          : (tx.category === 'Transfer Saldo' ? 'Lainnya' : tx.category);
         const nextTx = {
           ...tx,
           type: 'expense',
-          category: tx.category === 'Transfer Saldo' ? 'Lainnya' : tx.category,
+          category: revertedCat,
           to_account_id: null,
           sync_status: 'pending',
           updated_at: now
@@ -467,19 +480,25 @@ function reconcilePartnerDataInternal(state) {
     }
   }
 
-  // Zero out all positive cash wallets because Taka & Salsa currently hold Rp 0 physical cash
+  // Zero out all Cash Tunai, GoPay, and DANA wallets because currently all are Rp 0 (spent on Lainnya)
   for (const acc of state.accounts) {
-    if (acc.type === 'cash' && Number(acc.balance || 0) > 0) {
-      const amt = Math.round(Number(acc.balance));
-      const cashTx = {
+    const isEmptyWallet =
+      acc.type === 'cash' ||
+      acc.type === 'ewallet' ||
+      /GOPAY|DANA|CASH|TUNAI/i.test(`${acc.provider || ''} ${acc.name || ''}`);
+    if (!isEmptyWallet) continue;
+
+    const currentBal = Math.round(Number(acc.balance || 0));
+    if (currentBal > 0) {
+      const expenseTx = {
         id: newId(),
         type: 'expense',
-        amount: amt,
+        amount: currentBal,
         category: 'Lainnya',
         account_id: acc.id,
         to_account_id: null,
         goal_id: null,
-        note: `Pengeluaran tunai (${acc.name} habis / Rp 0)`,
+        note: `Pengeluaran lainnya (${acc.name} kosong / Rp 0)`,
         occurred_date: today,
         occurred_at: `${today}T12:00:00+07:00`,
         sync_status: 'pending',
@@ -487,16 +506,21 @@ function reconcilePartnerDataInternal(state) {
         created_at: now,
         updated_at: now
       };
-      state.transactions.unshift(cashTx);
-      applyTransactionBalance(state, cashTx, 1);
+      state.transactions.unshift(expenseTx);
+      applyTransactionBalance(state, expenseTx, 1);
       acc.balance = 0;
       acc.updated_at = now;
       zeroedCashCount += 1;
-      zeroedCashAmount += amt;
+      zeroedCashAmount += currentBal;
+    } else if (currentBal < 0) {
+      acc.balance = 0;
+      acc.updated_at = now;
+      zeroedCashCount += 1;
     }
   }
 
   state.settings.partner_phone_reconciled_v1 = true;
+  state.settings.partner_reconciled_v2 = true;
   return {
     fixedTransfers,
     revertedToExpense,
@@ -510,7 +534,7 @@ export const cloudApi = {
   async getAccounts() {
     await ensureHydratedFromSheets();
     const state = loadState();
-    if (!state.settings.partner_phone_reconciled_v1 && (state.accounts.length > 0 || state.transactions.length > 0)) {
+    if (!state.settings.partner_reconciled_v2 && (state.accounts.length > 0 || state.transactions.length > 0)) {
       reconcilePartnerDataInternal(state);
       saveState(state);
       triggerCloudAutoSync();

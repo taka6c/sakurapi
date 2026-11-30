@@ -133,7 +133,7 @@ export default function SmartAuditCard({
                 color: 'var(--text-primary)'
               }}
             >
-              {reconciling ? 'Menyesuaikan...' : 'Rapikan Transfer & Nolkan Cash'}
+              {reconciling ? 'Menyesuaikan...' : 'Rapikan Transfer & Nolkan Cash/GoPay/DANA'}
             </button>
           )}
           {(audit.duplicates.totalCount > 0 || audit.transfers.suspected.length > 0) && onCleanupAudit && (

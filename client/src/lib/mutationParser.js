@@ -459,6 +459,11 @@ function detectInternalWalletMatch(desc, sourceAccountId, accounts = [], setting
     if (cashMatch) return cashMatch.id;
   }
 
+  // Never classify house/rent/bill/merchant payments as internal wallet transfers
+  if (/\b(RUMAH|KONTRAKAN|SEWA|KOST|CICILAN|KPR|ANGSURAN|LISTRIK|PLN|PDAM|WIFI|INTERNET|BPJS|PAJAK|QRIS|MERCHANT|INDOMARET|ALFAMART|GOFOOD|GRABFOOD|TAGIHAN)\b/i.test(upper)) {
+    return null;
+  }
+
   // Check if description contains an explicit phone number (e.g. 0895378113246 for Taka, 082138624952 for Salsa)
   const phoneOwner = detectOwnerByPhoneInText(desc, settings);
   const hasAnyPhoneNumber = /\b(?:0?8\d{8,12}|628\d{8,12})\b/.test(upper.replace(/[\s\-+]/g, ''));
