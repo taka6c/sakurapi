@@ -10,7 +10,7 @@ import {
   unlockAudio
 } from './lib/alarmAudio.js';
 import AppShell from './components/AppShell.jsx';
-import { ErrorState, LoadingState } from './components/StateViews.jsx';
+import { ErrorState, LoadingState, Modal } from './components/StateViews.jsx';
 import QuickLogModal from './components/QuickLogModal.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import DailyAlarmModal from './components/DailyAlarmModal.jsx';
@@ -53,6 +53,8 @@ export default function App() {
   const [accountModalState, setAccountModalState] = useState({ open: false, editingAccount: null, defaultOwner: '' });
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [alarmModalOpen, setAlarmModalOpen] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState(null);
 
@@ -365,6 +367,20 @@ export default function App() {
     notify('Seluruh data contoh telah dibersihkan.', 'success');
   }
 
+  async function handleConfirmResetAll() {
+    setResetting(true);
+    try {
+      await api.resetAllData();
+      setResetModalOpen(false);
+      await refreshAll(month);
+      notify('Seluruh data dompet, transaksi, tagihan, anggaran, dan target berhasil direset.', 'success');
+    } catch (err) {
+      notify(err?.message || 'Gagal mereset data.', 'error');
+    } finally {
+      setResetting(false);
+    }
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
@@ -448,6 +464,7 @@ export default function App() {
                   onMuteToday={handleMuteToday}
                   onUnmute={handleUnmute}
                   onLoadDemo={handleLoadDemo}
+                  onRequestResetAll={() => setResetModalOpen(true)}
                 />
               )}
 
@@ -464,6 +481,7 @@ export default function App() {
                   onPullSheets={handlePullSheets}
                   onLoadDemo={handleLoadDemo}
                   onClearDemo={handleClearDemo}
+                  onRequestResetAll={() => setResetModalOpen(true)}
                   onNotify={notify}
                 />
               )}
@@ -518,6 +536,42 @@ export default function App() {
           setActiveTab('settings');
         }}
       />
+
+      <Modal
+        open={resetModalOpen}
+        onClose={() => setResetModalOpen(false)}
+        title="Reset Semua Data?"
+        subtitle="Tindakan ini akan menghapus seluruh dompet, transaksi, jadwal cicilan/tagihan, anggaran, dan target tabungan yang ada."
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <div
+            className="rounded-2xl p-3.5 border text-xs leading-relaxed"
+            style={{ backgroundColor: 'var(--danger-bg)', borderColor: 'var(--danger)', color: 'var(--danger-ink)' }}
+          >
+            Semua catatan keuangan yang ada akan dikosongkan dan langsung disinkronkan ke Google Spreadsheet jika sinkronisasi otomatis aktif. Pastikan Anda sudah yakin sebelum melanjutkan.
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setResetModalOpen(false)}
+              className="min-h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold border"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={resetting}
+              onClick={handleConfirmResetAll}
+              className="min-h-10 px-4 rounded-xl text-xs sm:text-sm font-bold text-white disabled:opacity-60"
+              style={{ backgroundColor: 'var(--danger)' }}
+            >
+              {resetting ? 'Mereset...' : 'Ya, Hapus Semua Data'}
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Accessible Status Toast */}
       <AnimatePresence>

@@ -60,7 +60,8 @@ export default function WalletPage({
   onTestAlarm,
   onMuteToday,
   onUnmute,
-  onLoadDemo
+  onLoadDemo,
+  onRequestResetAll
 }) {
   const [activeOwner, setActiveOwner] = useState('all');
 
@@ -122,6 +123,19 @@ export default function WalletPage({
           >
             {hideBalances ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
             <span className="hidden sm:inline">{hideBalances ? 'Tampilkan' : 'Sembunyikan'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onRequestResetAll}
+            className="min-h-9 px-3 rounded-xl text-xs font-bold border"
+            style={{
+              backgroundColor: 'var(--danger-bg)',
+              borderColor: 'var(--danger)',
+              color: 'var(--danger-ink)'
+            }}
+          >
+            Reset Data
           </button>
 
           <button

@@ -1703,5 +1703,24 @@ export const cloudApi = {
       settings: state.settings,
       dailyBudget: computeDailyBudgetStatus(state)
     };
+  },
+
+  async resetAllData() {
+    const state = loadState();
+    state.accounts = [];
+    state.transactions = [];
+    state.budgets = [];
+    state.goals = [];
+    state.bills = [];
+    state.alarms = [];
+    state.hydratedFromSheets = true;
+    state.settings.demo_mode = false;
+    saveState(state);
+    triggerCloudAutoSync();
+    return {
+      ok: true,
+      settings: state.settings,
+      dailyBudget: computeDailyBudgetStatus(state)
+    };
   }
 };

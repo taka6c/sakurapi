@@ -181,6 +181,23 @@ router.post('/demo/clear', (_req, res) => {
   });
 });
 
+router.post('/reset-all', (_req, res) => {
+  db.exec(`
+    DELETE FROM transactions;
+    DELETE FROM budgets;
+    DELETE FROM goals;
+    DELETE FROM bills;
+    DELETE FROM alarm_logs;
+    DELETE FROM accounts;
+  `);
+  setSetting('demo_mode', 'false');
+  res.json({
+    ok: true,
+    settings: buildPublicSettings(),
+    dailyBudget: getDailyBudgetStatus()
+  });
+});
+
 function escapeCsvCell(val) {
   let str = String(val ?? '');
   if (/^[=+\-@\t\r]/.test(str)) {

@@ -123,5 +123,6 @@ export const api = {
   muteAlarmToday: () => call(() => request('/api/settings/alarm/mute-today', { method: 'POST' }), () => cloudApi.muteAlarmToday()),
   unmuteAlarm: () => call(() => request('/api/settings/alarm/unmute', { method: 'POST' }), () => cloudApi.unmuteAlarm()),
   loadDemo: () => call(() => request('/api/settings/demo/load', { method: 'POST' }), () => cloudApi.loadDemo()),
-  clearDemo: () => call(() => request('/api/settings/demo/clear', { method: 'POST' }), () => cloudApi.clearDemo())
+  clearDemo: () => call(() => request('/api/settings/demo/clear', { method: 'POST' }), () => cloudApi.clearDemo()),
+  resetAllData: () => call(() => request('/api/settings/reset-all', { method: 'POST' }), () => cloudApi.resetAllData())
 };

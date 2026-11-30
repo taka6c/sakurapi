@@ -32,6 +32,7 @@ export default function SettingsPage({
   onPullSheets,
   onLoadDemo,
   onClearDemo,
+  onRequestResetAll,
   onNotify
 }) {
   const [newCategoryInput, setNewCategoryInput] = useState('');
@@ -925,6 +926,14 @@ export default function SettingsPage({
             style={{ backgroundColor: 'var(--warning-bg)', borderColor: 'var(--warning)', color: 'var(--warning-ink)' }}
           >
             Bersihkan Data Contoh
+          </button>
+          <button
+            type="button"
+            onClick={onRequestResetAll}
+            className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold border"
+            style={{ backgroundColor: 'var(--danger-bg)', borderColor: 'var(--danger)', color: 'var(--danger-ink)' }}
+          >
+            Reset Semua Data
           </button>
           <a
             href="/api/settings/export/csv"
