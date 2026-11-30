@@ -204,7 +204,7 @@ export default function App() {
     const res = await api.reconcilePartnerDataAndZeroCash();
     await refreshAll(month);
     notify(
-      `Data disesuaikan: ${res.convertedToTransfer || 0} jadi transfer, ${res.revertedToExpense || 0} non-Taka/Salsa jadi pengeluaran, ${res.fixedTransfers || 0} transfer dikoreksi, ${res.zeroedCashCount || 0} cash dinolkan.`,
+      `Data dirapikan: ${res.deletedDuplicates || 0} double dihapus, ${res.revertedToExpense || 0} jadi pengeluaran, ${res.convertedToTransfer || 0} jadi transfer, ${res.zeroedCashCount || 0} dompet dinolkan ke Pengeluaran Lainnya.`,
       'success'
     );
   }
@@ -212,7 +212,8 @@ export default function App() {
   async function handleImportMutationsBatch(payload) {
     const res = await api.importTransactionsBatch(payload);
     await refreshAll(month);
-    notify(`${res.importedCount || 0} mutasi rekening berhasil diimpor dan disinkronkan.`, 'success');
+    const skipNote = res.skippedCount > 0 ? ` (${res.skippedCount} duplikat/sudah dirapikan dilewati)` : '';
+    notify(`${res.importedCount || 0} mutasi rekening berhasil diimpor${skipNote}.`, 'success');
   }
 
   async function handleSaveAccount(payload, editingId) {

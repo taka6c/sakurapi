@@ -74,6 +74,8 @@ function getDefaultState() {
       owner_phones: { ...DEFAULT_OWNER_PHONES },
       partner_phone_reconciled_v1: false,
       partner_reconciled_v2: false,
+      partner_reconciled_v3: false,
+      cleaned_tx_signatures: [],
       daily_budget_limit: 150000,
       daily_alarm_enabled: true,
       daily_alarm_warning_80: true,
@@ -124,6 +126,9 @@ function loadState() {
           ...DEFAULT_OWNER_PHONES,
           ...(parsed.settings?.owner_phones || {})
         },
+        cleaned_tx_signatures: Array.isArray(parsed.settings?.cleaned_tx_signatures)
+          ? parsed.settings.cleaned_tx_signatures
+          : [],
         sheets_webhook_url: parsed.settings?.sheets_webhook_url || DEFAULT_WEBHOOK_URL,
         sheets_mode: parsed.settings?.sheets_mode || 'apps_script'
       }
@@ -393,19 +398,52 @@ async function ensureHydratedFromSheets() {
   await initialHydratePromise;
 }
 
+function buildTxSignature(tx) {
+  const d = String(tx?.occurred_date || '').slice(0, 10);
+  const amt = Math.round(Number(tx?.amount || 0));
+  const normNote = String(tx?.note || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 48);
+  return `${d}|${amt}|${normNote}`;
+}
+
+function recordCleanedSignature(state, tx) {
+  const sig = buildTxSignature(tx);
+  if (!sig || sig === '|0|') return;
+  const list = Array.isArray(state.settings.cleaned_tx_signatures)
+    ? state.settings.cleaned_tx_signatures
+    : [];
+  if (!list.includes(sig)) {
+    state.settings.cleaned_tx_signatures = [...list, sig].slice(-500);
+  }
+}
+
 function reconcilePartnerDataInternal(state) {
   const now = nowIso();
   const today = getTodayDate();
   let fixedTransfers = 0;
   let revertedToExpense = 0;
   let convertedToTransfer = 0;
+  let deletedDuplicates = 0;
   let zeroedCashCount = 0;
   let zeroedCashAmount = 0;
 
   const accMap = new Map(state.accounts.map((a) => [a.id, a]));
+  const fallbackAccountId =
+    state.accounts.find((a) => a.type === 'bank')?.id ||
+    state.accounts[0]?.id ||
+    null;
 
+  // Step 1: Seleksi & perbaiki tipe transaksi (Pengeluaran vs Pemasukan vs Transfer) + yang tidak terlacak -> Lainnya
   for (let i = 0; i < state.transactions.length; i++) {
     const tx = state.transactions[i];
+    if (!tx.account_id || !accMap.has(tx.account_id)) {
+      if (fallbackAccountId) {
+        tx.account_id = fallbackAccountId;
+      }
+    }
+
     const enrichedTx = {
       ...tx,
       account_name: accMap.get(tx.account_id)?.name || '',
@@ -417,6 +455,7 @@ function reconcilePartnerDataInternal(state) {
 
     if (tx.type === 'transfer') {
       const toAcc = accMap.get(tx.to_account_id);
+      const isBrokenTransfer = !tx.to_account_id || !toAcc || tx.to_account_id === tx.account_id;
       const isBillOrHousePayment = /\b(RUMAH|KONTRAKAN|SEWA|KOST|CICILAN|KPR|ANGSURAN|LISTRIK|PLN|PDAM|WIFI|INTERNET|BPJS|PAJAK|QRIS|MERCHANT|INDOMARET|ALFAMART|GOFOOD|GRABFOOD|TAGIHAN)\b/i.test(noteUpper);
       const target = suggestTransferTarget({ ...enrichedTx, type: 'expense' }, state.accounts, state.settings);
       const looksLikeExternalTransferOrTopup =
@@ -426,6 +465,7 @@ function reconcilePartnerDataInternal(state) {
       const toIsEwalletOrCash = toAcc && (toAcc.type === 'ewallet' || toAcc.type === 'cash' || /GOPAY|DANA/i.test(`${toAcc.provider || ''} ${toAcc.name || ''}`));
 
       if (
+        isBrokenTransfer ||
         isBillOrHousePayment ||
         (hasPhone && !phoneOwner) ||
         (toIsEwalletOrCash && !target) ||
@@ -434,7 +474,7 @@ function reconcilePartnerDataInternal(state) {
         applyTransactionBalance(state, tx, -1);
         const revertedCat = /\b(RUMAH|KONTRAKAN|SEWA|KOST|CICILAN|KPR|ANGSURAN)\b/i.test(noteUpper)
           ? 'Cicilan & Leasing'
-          : (tx.category === 'Transfer Saldo' ? 'Lainnya' : tx.category);
+          : (tx.category === 'Transfer Saldo' || !tx.category ? 'Lainnya' : tx.category);
         const nextTx = {
           ...tx,
           type: 'expense',
@@ -462,6 +502,9 @@ function reconcilePartnerDataInternal(state) {
         fixedTransfers += 1;
       }
     } else if (tx.type === 'expense') {
+      if (!tx.category || tx.category === 'Transfer Saldo') {
+        tx.category = 'Lainnya';
+      }
       const target = suggestTransferTarget(enrichedTx, state.accounts, state.settings);
       if (target) {
         applyTransactionBalance(state, tx, -1);
@@ -477,10 +520,73 @@ function reconcilePartnerDataInternal(state) {
         applyTransactionBalance(state, nextTx, 1);
         convertedToTransfer += 1;
       }
+    } else if (tx.type === 'income') {
+      if (!tx.category || tx.category === 'Transfer Saldo') {
+        tx.category = 'Lainnya';
+      }
     }
   }
 
-  // Zero out all Cash Tunai, GoPay, and DANA wallets because currently all are Rp 0 (spent on Lainnya)
+  // Step 2: Hapus semua transaksi double & bolak-balik (simpan signature agar tidak masuk lagi saat import ulang)
+  const enrichedAfterTypeFix = state.transactions.map((t) => ({
+    ...t,
+    account_name: accMap.get(t.account_id)?.name || '',
+    account_owner: accMap.get(t.account_id)?.owner || ''
+  }));
+  const audit = analyzeTransactionsAudit({
+    transactions: enrichedAfterTypeFix,
+    accounts: state.accounts,
+    settings: state.settings,
+    periodMode: 'all'
+  });
+
+  const idsToDelete = new Set();
+  for (const item of audit.duplicates.exactList) {
+    idsToDelete.add(item.duplicate.id);
+    recordCleanedSignature(state, item.duplicate);
+  }
+  for (const rev of audit.duplicates.reversalList) {
+    idsToDelete.add(rev.expenseTx.id);
+    idsToDelete.add(rev.incomeTx.id);
+    recordCleanedSignature(state, rev.expenseTx);
+    recordCleanedSignature(state, rev.incomeTx);
+  }
+  for (const cross of audit.duplicates.crossWalletList) {
+    const expNoteUpper = String(cross.expenseTx.note || '').toUpperCase();
+    const isBill = /\b(RUMAH|KONTRAKAN|SEWA|KOST|CICILAN|KPR|ANGSURAN|LISTRIK|PLN|PDAM|WIFI|INTERNET|BPJS|PAJAK|QRIS|MERCHANT|INDOMARET|ALFAMART|GOFOOD|GRABFOOD|TAGIHAN)\b/i.test(expNoteUpper);
+    if (!isBill && cross.incomeTx.account_id && accMap.has(cross.incomeTx.account_id)) {
+      const idx = state.transactions.findIndex((t) => t.id === cross.expenseTx.id);
+      if (idx !== -1 && !idsToDelete.has(cross.expenseTx.id)) {
+        const oldTx = state.transactions[idx];
+        applyTransactionBalance(state, oldTx, -1);
+        const nextTx = {
+          ...oldTx,
+          type: 'transfer',
+          category: 'Transfer Saldo',
+          to_account_id: cross.incomeTx.account_id,
+          sync_status: 'pending',
+          updated_at: now
+        };
+        state.transactions[idx] = nextTx;
+        applyTransactionBalance(state, nextTx, 1);
+        convertedToTransfer += 1;
+      }
+    }
+    idsToDelete.add(cross.incomeTx.id);
+    recordCleanedSignature(state, cross.incomeTx);
+  }
+
+  if (idsToDelete.size > 0) {
+    for (const tx of state.transactions) {
+      if (idsToDelete.has(tx.id)) {
+        applyTransactionBalance(state, tx, -1);
+        deletedDuplicates += 1;
+      }
+    }
+    state.transactions = state.transactions.filter((t) => !idsToDelete.has(t.id));
+  }
+
+  // Step 3: Nolkan Cash Tunai, GoPay, dan DANA; dana yang tidak terlacak masuk ke Pengeluaran Lainnya
   for (const acc of state.accounts) {
     const isEmptyWallet =
       acc.type === 'cash' ||
@@ -521,10 +627,12 @@ function reconcilePartnerDataInternal(state) {
 
   state.settings.partner_phone_reconciled_v1 = true;
   state.settings.partner_reconciled_v2 = true;
+  state.settings.partner_reconciled_v3 = true;
   return {
     fixedTransfers,
     revertedToExpense,
     convertedToTransfer,
+    deletedDuplicates,
     zeroedCashCount,
     zeroedCashAmount
   };
@@ -534,7 +642,7 @@ export const cloudApi = {
   async getAccounts() {
     await ensureHydratedFromSheets();
     const state = loadState();
-    if (!state.settings.partner_reconciled_v2 && (state.accounts.length > 0 || state.transactions.length > 0)) {
+    if (!state.settings.partner_reconciled_v3 && (state.accounts.length > 0 || state.transactions.length > 0)) {
       reconcilePartnerDataInternal(state);
       saveState(state);
       triggerCloudAutoSync();
@@ -773,21 +881,38 @@ export const cloudApi = {
     const now = nowIso();
     const today = getTodayDate();
     let importedCount = 0;
+    let skippedCount = 0;
+
+    const existingSigSet = new Set(state.transactions.map(buildTxSignature));
+    const cleanedSigSet = new Set(state.settings.cleaned_tx_signatures || []);
 
     for (const item of items) {
       const amt = Number(item.amount) || 0;
       if (amt <= 0 || !item.account_id) continue;
-      if (item.type === 'transfer' && (!item.to_account_id || item.to_account_id === item.account_id)) {
+
+      const occurredDate = item.occurred_date || today;
+      const candidateSig = buildTxSignature({ ...item, occurred_date: occurredDate });
+      if (existingSigSet.has(candidateSig) || cleanedSigSet.has(candidateSig)) {
+        skippedCount += 1;
         continue;
       }
-      const occurredDate = item.occurred_date || today;
+
+      const isBrokenTransfer =
+        item.type === 'transfer' &&
+        (!item.to_account_id || item.to_account_id === item.account_id);
+      const finalType = isBrokenTransfer
+        ? 'expense'
+        : (['expense', 'income', 'transfer', 'savings'].includes(item.type) ? item.type : 'expense');
+
       const tx = {
         id: newId(),
-        type: ['expense', 'income', 'transfer', 'savings'].includes(item.type) ? item.type : 'expense',
+        type: finalType,
         amount: amt,
-        category: item.category || 'Lainnya',
+        category: finalType === 'expense' && (!item.category || item.category === 'Transfer Saldo')
+          ? 'Lainnya'
+          : (item.category || 'Lainnya'),
         account_id: item.account_id,
-        to_account_id: item.type === 'transfer' ? item.to_account_id : null,
+        to_account_id: finalType === 'transfer' ? item.to_account_id : null,
         goal_id: null,
         note: String(item.note || '').trim(),
         occurred_at: `${occurredDate}T12:00:00.000Z`,
@@ -798,6 +923,7 @@ export const cloudApi = {
         updated_at: now
       };
       state.transactions.push(tx);
+      existingSigSet.add(candidateSig);
       if (updateAccountBalance) {
         applyTransactionBalance(state, tx, 1);
       }
@@ -809,6 +935,7 @@ export const cloudApi = {
     return {
       ok: true,
       importedCount,
+      skippedCount,
       dailyBudget: computeDailyBudgetStatus(state, today)
     };
   },
@@ -926,6 +1053,7 @@ export const cloudApi = {
       for (const tx of state.transactions) {
         if (idsToDelete.has(tx.id)) {
           applyTransactionBalance(state, tx, -1);
+          recordCleanedSignature(state, tx);
           deletedCount += 1;
         }
       }
