@@ -409,6 +409,20 @@ export default function App() {
                   onOpenImport={() => setImportModalOpen(true)}
                   onEditTransaction={handleEditTransaction}
                   onDeleteTransaction={handleDeleteTransaction}
+                  onConvertToTransfer={async (tx, targetAccountId) => {
+                    await handleSubmitTransaction(
+                      {
+                        type: 'transfer',
+                        amount: Number(tx.amount),
+                        category: 'Transfer Saldo',
+                        account_id: tx.account_id,
+                        to_account_id: targetAccountId,
+                        occurred_date: tx.occurred_date,
+                        note: tx.note || ''
+                      },
+                      tx.id
+                    );
+                  }}
                   onAddCustomCategory={handleAddCustomCategory}
                   onSaveBudget={handleSaveBudget}
                   onDeleteBudget={handleDeleteBudget}

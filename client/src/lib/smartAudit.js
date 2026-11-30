@@ -1,0 +1,204 @@
+/**
+ * Mesin Analisa Otomatis SakuRapi:
+ * 1. Deteksi Pengeluaran Bocor (kecil tapi sering / kategori jajan, ngopi, rokok, parkir, atau over-budget)
+ * 2. Deteksi Transaksi Terindikasi Double (tanggal, nominal, & tipe sama; atau pasangan keluar-masuk di hari sama)
+ * 3. Deteksi Transfer ke Akun Lain (transfer resmi & pengeluaran yang sebenarnya top-up/transfer ke pasangan/cash)
+ */
+
+const LEAK_CATEGORIES = new Set(['Ngopi & Jajan', 'Rokok & Vape', 'Parkir & Tol', 'Hiburan']);
+
+function suggestTransferTarget(tx, accounts = []) {
+  const noteUpper = `${tx.note || ''} ${tx.category || ''}`.toUpperCase();
+  const srcAcc = accounts.find((a) => a.id === tx.account_id);
+  const srcOwner = String(srcAcc?.owner || '').toUpperCase();
+
+  // 1. Tarik Tunai ATM -> Cash Tunai milik pemilik yang sama
+  if (/(TARIKAN\s*ATM|TARIK\s*TUNAI|ATM\s*WITHDRAW)/i.test(noteUpper)) {
+    return (
+      accounts.find((a) => a.id !== tx.account_id && a.type === 'cash' && String(a.owner || '').toUpperCase() === srcOwner) ||
+      accounts.find((a) => a.id !== tx.account_id && a.type === 'cash') ||
+      null
+    );
+  }
+
+  // 2. Top Up E-Wallet / Bank lain (GoPay, DANA, SeaBank, OVO, ShopeePay, Mandiri, BCA)
+  const providers = ['GOPAY', 'DANA', 'SEABANK', 'OVO', 'SHOPEEPAY', 'MANDIRI', 'BCA'];
+  for (const prov of providers) {
+    const hasProv = noteUpper.includes(prov) || (prov === 'GOPAY' && noteUpper.includes('70001')) || (prov === 'DANA' && noteUpper.includes('39010'));
+    if (hasProv && /(TOPUP|TOP\s*UP|TRSF|TRANSFER|ISI\s*SALDO|E-BANKING|SWITCHING|BI-FAST|70001|39010)/i.test(noteUpper)) {
+      const sameOwnerMatch = accounts.find(
+        (a) =>
+          a.id !== tx.account_id &&
+          String(a.owner || '').toUpperCase() === srcOwner &&
+          (String(a.provider || '').toUpperCase().includes(prov) || String(a.name || '').toUpperCase().includes(prov))
+      );
+      if (sameOwnerMatch) return sameOwnerMatch;
+      const anyOwnerMatch = accounts.find(
+        (a) =>
+          a.id !== tx.account_id &&
+          (String(a.provider || '').toUpperCase().includes(prov) || String(a.name || '').toUpperCase().includes(prov))
+      );
+      if (anyOwnerMatch) return anyOwnerMatch;
+    }
+  }
+
+  // 3. Transfer ke nama pemilik lain (misal SALSABILA -> dompet Salsa, TAKA -> dompet Taka)
+  const otherOwners = accounts.filter((a) => a.id !== tx.account_id && String(a.owner || '').toUpperCase() !== srcOwner);
+  for (const acc of otherOwners) {
+    const ownerUpper = String(acc.owner || '').toUpperCase();
+    if (ownerUpper.length >= 3 && noteUpper.includes(ownerUpper)) {
+      return otherOwners.find((a) => String(a.owner || '').toUpperCase() === ownerUpper && a.type === 'bank') || acc;
+    }
+  }
+
+  return null;
+}
+
+export function analyzeTransactionsAudit({
+  transactions = [],
+  accounts = [],
+  budgets = [],
+  periodMode = 'month',
+  month = '',
+  year = ''
+}) {
+  const scoped = transactions.filter((tx) => {
+    const d = tx.occurred_date || '';
+    if (periodMode === 'month' && month) return d.slice(0, 7) === month;
+    if (periodMode === 'year' && year) return d.slice(0, 4) === year;
+    return true;
+  });
+
+  // 1. ANALISA KEBOCORAN (LEAKS)
+  const expenses = scoped.filter((tx) => tx.type === 'expense');
+  const totalExpense = expenses.reduce((s, t) => s + Number(t.amount || 0), 0);
+
+  // Group small frequent expenses (<= 50.000) and leak-prone categories
+  const smallFrequentMap = new Map();
+  for (const tx of expenses) {
+    const amt = Number(tx.amount || 0);
+    const isSmall = amt > 0 && amt <= 50000;
+    const isLeakCat = LEAK_CATEGORIES.has(tx.category);
+    if (!isSmall && !isLeakCat) continue;
+
+    const key = tx.category || 'Lainnya';
+    if (!smallFrequentMap.has(key)) {
+      smallFrequentMap.set(key, { category: key, count: 0, total: 0, items: [] });
+    }
+    const g = smallFrequentMap.get(key);
+    g.count += 1;
+    g.total += amt;
+    g.items.push(tx);
+  }
+
+  const leakGroups = Array.from(smallFrequentMap.values())
+    .filter((g) => g.count >= 2 || LEAK_CATEGORIES.has(g.category))
+    .sort((a, b) => b.total - a.total)
+    .map((g) => ({
+      ...g,
+      percentOfExpense: totalExpense > 0 ? Math.round((g.total / totalExpense) * 100) : 0,
+      reason: LEAK_CATEGORIES.has(g.category)
+        ? `Kebiasaan harian (${g.count}x transaksi)`
+        : `${g.count}x pengeluaran kecil (<= Rp 50rb) yang menumpuk`
+    }));
+
+  // Also check over-budget categories
+  const overBudgetLeaks = [];
+  if (Array.isArray(budgets) && budgets.length > 0) {
+    for (const b of budgets) {
+      if (Number(b.spent || 0) > Number(b.amount_limit || 0)) {
+        overBudgetLeaks.push({
+          category: b.category,
+          spent: Number(b.spent),
+          limit: Number(b.amount_limit),
+          excess: Number(b.spent) - Number(b.amount_limit)
+        });
+      }
+    }
+  }
+
+  const totalLeakAmount = leakGroups.reduce((s, g) => s + g.total, 0);
+
+  // 2. ANALISA DOUBLE / DUPLIKAT
+  const duplicatePairs = [];
+  const seenMap = new Map();
+  for (const tx of scoped) {
+    const key = `${tx.occurred_date}|${tx.type}|${Math.round(Number(tx.amount || 0))}|${tx.account_id}`;
+    if (seenMap.has(key)) {
+      const first = seenMap.get(key);
+      duplicatePairs.push({
+        id: `dup-${first.id}-${tx.id}`,
+        original: first,
+        duplicate: tx,
+        reason: `Tanggal, tipe, dompet, & nominal sama (${tx.occurred_date})`
+      });
+    } else {
+      seenMap.set(key, tx);
+    }
+  }
+
+  // Also detect cross-wallet double count (expense on A + income on B on same date & same amount)
+  const crossDoublePairs = [];
+  const incomes = scoped.filter((t) => t.type === 'income');
+  for (const exp of expenses) {
+    const expAmt = Math.round(Number(exp.amount || 0));
+    const matchInc = incomes.find(
+      (inc) =>
+        inc.account_id !== exp.account_id &&
+        inc.occurred_date === exp.occurred_date &&
+        Math.round(Number(inc.amount || 0)) === expAmt
+    );
+    if (matchInc) {
+      crossDoublePairs.push({
+        id: `cross-${exp.id}-${matchInc.id}`,
+        expenseTx: exp,
+        incomeTx: matchInc,
+        amount: expAmt,
+        date: exp.occurred_date
+      });
+    }
+  }
+
+  // 3. ANALISA TRANSFER KE AKUN LAIN
+  const recordedTransfers = scoped.filter((tx) => tx.type === 'transfer');
+  const suspectedTransfers = [];
+  for (const tx of expenses) {
+    const target = suggestTransferTarget(tx, accounts);
+    if (target) {
+      suspectedTransfers.push({
+        tx,
+        suggestedTarget: target,
+        reason: target.type === 'cash'
+          ? `Tarik tunai ATM -> ${target.name}`
+          : String(target.owner || '').toLowerCase() !== String(tx.account_owner || '').toLowerCase()
+            ? `Transfer ke ${target.owner} (${target.name})`
+            : `Top-up ke ${target.name}`
+      });
+    }
+  }
+
+  const totalSuspectedTransferAmount = suspectedTransfers.reduce((s, item) => s + Number(item.tx.amount || 0), 0);
+  const totalRecordedTransferAmount = recordedTransfers.reduce((s, t) => s + Number(t.amount || 0), 0);
+
+  return {
+    totalScopedCount: scoped.length,
+    totalExpense,
+    leaks: {
+      groups: leakGroups,
+      overBudget: overBudgetLeaks,
+      totalLeakAmount,
+      leakPercent: totalExpense > 0 ? Math.round((totalLeakAmount / totalExpense) * 100) : 0
+    },
+    duplicates: {
+      exactList: duplicatePairs,
+      crossWalletList: crossDoublePairs,
+      totalCount: duplicatePairs.length + crossDoublePairs.length
+    },
+    transfers: {
+      recorded: recordedTransfers,
+      suspected: suspectedTransfers,
+      totalRecordedAmount: totalRecordedTransferAmount,
+      totalSuspectedAmount: totalSuspectedTransferAmount
+    }
+  };
+}

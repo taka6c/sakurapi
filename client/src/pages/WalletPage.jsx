@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import WalletPocket from '../components/WalletPocket.jsx';
 import BillsCard from '../components/BillsCard.jsx';
+import SmartAuditCard from '../components/SmartAuditCard.jsx';
 import { EmptyState } from '../components/StateViews.jsx';
 import {
   ArrowDownIcon,
@@ -43,6 +44,7 @@ export default function WalletPage({
   onOpenImport,
   onEditTransaction,
   onDeleteTransaction,
+  onConvertToTransfer,
   onAddCustomCategory,
   onSaveBudget,
   onDeleteBudget,
@@ -137,6 +139,7 @@ export default function WalletPage({
       <nav aria-label="Lompat ke bagian" className="flex flex-wrap items-center gap-1.5">
         {[
           { href: '#section-dompet', label: 'Dompet & Tagihan' },
+          { href: '#section-audit', label: 'Cek Bocor & Double' },
           { href: '#section-analisa', label: 'Analisa' },
           { href: '#section-anggaran', label: 'Anggaran' },
           { href: '#section-target', label: 'Target Tabungan' },
@@ -349,6 +352,19 @@ export default function WalletPage({
           </div>
         </div>
       </section>
+
+      {/* SECTION 1B: Smart Auto-Audit (Bocor, Double, & Transfer ke Akun Lain) */}
+      <SmartAuditCard
+        transactions={transactions}
+        accounts={accounts}
+        budgets={budgetData?.categories || []}
+        periodMode={insightsFilter?.mode || 'month'}
+        month={insightsFilter?.month || month}
+        year={insightsFilter?.year || month.slice(0, 4)}
+        hideBalances={hideBalances}
+        onDeleteTransaction={onDeleteTransaction}
+        onConvertToTransfer={onConvertToTransfer}
+      />
 
       {/* SECTION 2: Analisa Lengkap (Per Bulan, Per Tahun, Semua Waktu) */}
       <section id="section-analisa" className="space-y-3 pt-2 border-t scroll-mt-16" style={{ borderColor: 'var(--border-subtle)' }}>
