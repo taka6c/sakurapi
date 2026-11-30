@@ -92,7 +92,21 @@ export const api = {
   contributeGoal: (id, body) => call(() => request(`/api/goals/${id}/contribute`, { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.contributeGoal(id, body)),
   deleteGoal: (id) => call(() => request(`/api/goals/${id}`, { method: 'DELETE' }), () => cloudApi.deleteGoal(id)),
 
-  getInsights: (month) => call(() => request(`/api/insights${month ? `?month=${encodeURIComponent(month)}` : ''}`), () => cloudApi.getInsights(month)),
+  getInsights: (paramsOrMonth) => call(
+    () => {
+      if (!paramsOrMonth) return request('/api/insights');
+      if (typeof paramsOrMonth === 'string') {
+        return request(`/api/insights?month=${encodeURIComponent(paramsOrMonth)}`);
+      }
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(paramsOrMonth)) {
+        if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+      }
+      const q = qs.toString();
+      return request(`/api/insights${q ? `?${q}` : ''}`);
+    },
+    () => cloudApi.getInsights(paramsOrMonth)
+  ),
 
   getSettings: () => call(() => request('/api/settings'), () => cloudApi.getSettings()),
   updateSettings: (body) => call(() => request('/api/settings', { method: 'PUT', body: JSON.stringify(body) }), () => cloudApi.updateSettings(body)),

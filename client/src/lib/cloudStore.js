@@ -928,39 +928,150 @@ export const cloudApi = {
     return { deletedId: id };
   },
 
-  async getInsights(month = getCurrentMonth()) {
+  async getInsights(paramsOrMonth = getCurrentMonth()) {
     await ensureHydratedFromSheets();
     const state = loadState();
-    const summary = computeNetWorthSummary(state.accounts);
+    const opts = typeof paramsOrMonth === 'string'
+      ? { mode: 'month', month: paramsOrMonth, year: paramsOrMonth.slice(0, 4), owner: 'all' }
+      : {
+          mode: paramsOrMonth?.mode || 'month',
+          month: paramsOrMonth?.month || getCurrentMonth(),
+          year: paramsOrMonth?.year || (paramsOrMonth?.month || getCurrentMonth()).slice(0, 4),
+          owner: paramsOrMonth?.owner || 'all'
+        };
+
+    const { mode, month, year, owner } = opts;
+    const defaultOwner = state.settings?.wallet_owners?.[0] || 'Taka';
+    const accMap = new Map(state.accounts.map((a) => [a.id, a]));
+    const ownerLower = owner.toLowerCase();
+
+    const scopedAccounts = owner === 'all'
+      ? state.accounts
+      : state.accounts.filter((a) => (a.owner || defaultOwner).toLowerCase() === ownerLower);
+    const summary = computeNetWorthSummary(scopedAccounts);
+
+    const matchesPeriod = (dateStr = '') => {
+      if (mode === 'all') return true;
+      if (mode === 'year') return dateStr.slice(0, 4) === year;
+      return dateStr.slice(0, 7) === month;
+    };
+
+    const matchesOwnerTx = (tx) => {
+      if (owner === 'all') return true;
+      const srcOwner = (accMap.get(tx.account_id)?.owner || defaultOwner).toLowerCase();
+      const dstOwner = tx.to_account_id ? (accMap.get(tx.to_account_id)?.owner || defaultOwner).toLowerCase() : '';
+      return srcOwner === ownerLower || dstOwner === ownerLower;
+    };
 
     let monthIncome = 0;
     let monthExpense = 0;
     let monthSavings = 0;
+    let transferTotal = 0;
+    let txCount = 0;
     const catMap = new Map();
+    const activeExpenseDays = new Set();
+    const topExpensesList = [];
+
+    // Per-wallet inflow/outflow in selected period
+    const walletFlowMap = new Map();
+    for (const acc of scopedAccounts) {
+      walletFlowMap.set(acc.id, {
+        id: acc.id,
+        name: acc.name,
+        owner: acc.owner || defaultOwner,
+        provider: acc.provider,
+        type: acc.type,
+        color_theme: acc.color_theme,
+        balance: Number(acc.balance || 0),
+        inflow: 0,
+        outflow: 0,
+        txCount: 0
+      });
+    }
+
+    // Per-owner period cashflow
+    const ownerPeriodMap = new Map();
+    for (const acc of state.accounts) {
+      const ow = acc.owner || defaultOwner;
+      if (!ownerPeriodMap.has(ow)) {
+        ownerPeriodMap.set(ow, { owner: ow, income: 0, expense: 0, assets: 0, liabilities: 0, cash: 0, count: 0 });
+      }
+      const entry = ownerPeriodMap.get(ow);
+      const bal = Number(acc.balance || 0);
+      if (bal >= 0) entry.assets += bal;
+      else entry.liabilities += Math.abs(bal);
+      if (acc.type === 'cash') entry.cash += bal;
+      entry.count += 1;
+    }
 
     for (const tx of state.transactions) {
-      if ((tx.occurred_date || '').slice(0, 7) === month) {
-        const amt = Number(tx.amount || 0);
-        if (tx.type === 'income') monthIncome += amt;
-        else if (tx.type === 'expense') {
-          monthExpense += amt;
-          catMap.set(tx.category, (catMap.get(tx.category) || 0) + amt);
-        } else if (tx.type === 'savings') monthSavings += amt;
+      if (!matchesPeriod(tx.occurred_date || '')) continue;
+      const amt = Number(tx.amount || 0);
+      const srcAcc = accMap.get(tx.account_id);
+      const dstAcc = tx.to_account_id ? accMap.get(tx.to_account_id) : null;
+      const srcOwner = srcAcc?.owner || defaultOwner;
+
+      if (ownerPeriodMap.has(srcOwner)) {
+        if (tx.type === 'income') ownerPeriodMap.get(srcOwner).income += amt;
+        else if (tx.type === 'expense') ownerPeriodMap.get(srcOwner).expense += amt;
+      }
+
+      if (!matchesOwnerTx(tx)) continue;
+      txCount += 1;
+
+      if (tx.type === 'income') {
+        monthIncome += amt;
+        if (walletFlowMap.has(tx.account_id)) {
+          walletFlowMap.get(tx.account_id).inflow += amt;
+          walletFlowMap.get(tx.account_id).txCount += 1;
+        }
+      } else if (tx.type === 'expense') {
+        monthExpense += amt;
+        catMap.set(tx.category, (catMap.get(tx.category) || 0) + amt);
+        if (tx.occurred_date) activeExpenseDays.add(tx.occurred_date);
+        topExpensesList.push({
+          id: tx.id,
+          category: tx.category,
+          amount: amt,
+          occurred_date: tx.occurred_date,
+          note: tx.note || '',
+          account_name: srcAcc?.name || 'Dompet',
+          account_owner: srcOwner
+        });
+        if (walletFlowMap.has(tx.account_id)) {
+          walletFlowMap.get(tx.account_id).outflow += amt;
+          walletFlowMap.get(tx.account_id).txCount += 1;
+        }
+      } else if (tx.type === 'savings') {
+        monthSavings += amt;
+        if (walletFlowMap.has(tx.account_id)) {
+          walletFlowMap.get(tx.account_id).outflow += amt;
+          walletFlowMap.get(tx.account_id).txCount += 1;
+        }
+      } else if (tx.type === 'transfer') {
+        transferTotal += amt;
+        if (walletFlowMap.has(tx.account_id)) {
+          walletFlowMap.get(tx.account_id).outflow += amt;
+          walletFlowMap.get(tx.account_id).txCount += 1;
+        }
+        if (tx.to_account_id && walletFlowMap.has(tx.to_account_id)) {
+          walletFlowMap.get(tx.to_account_id).inflow += amt;
+          walletFlowMap.get(tx.to_account_id).txCount += 1;
+        }
       }
     }
 
-    const positiveAccounts = state.accounts
+    const positiveAccounts = scopedAccounts
       .filter((a) => Number(a.balance) > 0)
       .sort((a, b) => Number(b.balance) - Number(a.balance));
     const positiveTotal = positiveAccounts.reduce((s, a) => s + Number(a.balance), 0);
-    const defaultOwner = state.settings?.wallet_owners?.[0] || 'Taka';
     const assetAllocation = positiveAccounts.map((a) => {
-      const owner = a.owner || defaultOwner;
-      const displayName = a.name.toLowerCase().includes(owner.toLowerCase()) ? a.name : `${a.name} (${owner})`;
+      const ow = a.owner || defaultOwner;
+      const displayName = a.name.toLowerCase().includes(ow.toLowerCase()) ? a.name : `${a.name} (${ow})`;
       return {
         id: a.id,
         name: displayName,
-        owner,
+        owner: ow,
         provider: a.provider,
         type: a.type,
         color_theme: a.color_theme,
@@ -969,23 +1080,18 @@ export const cloudApi = {
       };
     });
 
-    const ownerSummaryMap = new Map();
-    for (const acc of state.accounts) {
-      const owner = acc.owner || defaultOwner;
-      if (!ownerSummaryMap.has(owner)) {
-        ownerSummaryMap.set(owner, { owner, assets: 0, liabilities: 0, cash: 0, count: 0 });
-      }
-      const entry = ownerSummaryMap.get(owner);
-      const bal = Number(acc.balance || 0);
-      if (bal >= 0) entry.assets += bal;
-      else entry.liabilities += Math.abs(bal);
-      if (acc.type === 'cash') entry.cash += bal;
-      entry.count += 1;
-    }
-    const ownerBreakdown = Array.from(ownerSummaryMap.values()).map((o) => ({
+    const ownerBreakdown = Array.from(ownerPeriodMap.values()).map((o) => ({
       ...o,
-      netWorth: o.assets - o.liabilities
+      netWorth: o.assets - o.liabilities,
+      netPeriod: o.income - o.expense
     }));
+
+    const walletPerformance = Array.from(walletFlowMap.values())
+      .map((w) => ({
+        ...w,
+        netFlow: w.inflow - w.outflow
+      }))
+      .sort((a, b) => Math.abs(b.inflow + b.outflow) - Math.abs(a.inflow + a.outflow) || b.balance - a.balance);
 
     const categoryBreakdown = Array.from(catMap.entries())
       .sort((a, b) => b[1] - a[1])
@@ -995,13 +1101,24 @@ export const cloudApi = {
         percent: monthExpense > 0 ? Math.round((spent / monthExpense) * 100) : 0
       }));
 
+    const topExpenses = topExpensesList
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 5);
+
+    const savingsRate = monthIncome > 0
+      ? Math.round(((monthIncome - monthExpense) / monthIncome) * 100)
+      : 0;
+    const avgDailyExpense = activeExpenseDays.size > 0
+      ? Math.round(monthExpense / activeExpenseDays.size)
+      : 0;
+
     const today = getTodayDate();
     const dailyLimit = Math.max(0, Number(state.settings.daily_budget_limit) || 0);
     const dailyTrend14d = [];
     for (let i = -13; i <= 0; i++) {
       const d = shiftDays(today, i);
       const spent = state.transactions
-        .filter((tx) => tx.type === 'expense' && tx.occurred_date === d)
+        .filter((tx) => tx.type === 'expense' && tx.occurred_date === d && matchesOwnerTx(tx))
         .reduce((s, tx) => s + Number(tx.amount || 0), 0);
       dailyTrend14d.push({
         date: d,
@@ -1013,37 +1130,67 @@ export const cloudApi = {
     }
 
     const cashflow6m = [];
-    for (let i = -5; i <= 0; i++) {
-      const m = shiftMonth(month, i);
-      let inc = 0;
-      let exp = 0;
-      for (const tx of state.transactions) {
-        if ((tx.occurred_date || '').slice(0, 7) === m) {
-          if (tx.type === 'income') inc += Number(tx.amount || 0);
-          else if (tx.type === 'expense') exp += Number(tx.amount || 0);
+    if (mode === 'year') {
+      for (let mNum = 1; mNum <= 12; mNum++) {
+        const m = `${year}-${String(mNum).padStart(2, '0')}`;
+        let inc = 0;
+        let exp = 0;
+        for (const tx of state.transactions) {
+          if ((tx.occurred_date || '').slice(0, 7) === m && matchesOwnerTx(tx)) {
+            if (tx.type === 'income') inc += Number(tx.amount || 0);
+            else if (tx.type === 'expense') exp += Number(tx.amount || 0);
+          }
         }
+        cashflow6m.push({
+          month: m,
+          label: SHORT_MONTHS_ID[mNum - 1],
+          income: inc,
+          expense: exp,
+          net: inc - exp
+        });
       }
-      cashflow6m.push({
-        month: m,
-        label: formatMonthShort(m),
-        income: inc,
-        expense: exp,
-        net: inc - exp
-      });
+    } else {
+      for (let i = -5; i <= 0; i++) {
+        const m = shiftMonth(month, i);
+        let inc = 0;
+        let exp = 0;
+        for (const tx of state.transactions) {
+          if ((tx.occurred_date || '').slice(0, 7) === m && matchesOwnerTx(tx)) {
+            if (tx.type === 'income') inc += Number(tx.amount || 0);
+            else if (tx.type === 'expense') exp += Number(tx.amount || 0);
+          }
+        }
+        cashflow6m.push({
+          month: m,
+          label: formatMonthShort(m),
+          income: inc,
+          expense: exp,
+          net: inc - exp
+        });
+      }
     }
 
     return {
+      mode,
       month,
+      year,
+      owner,
       netWorth: summary.netWorth,
       totalAssets: summary.totalAssets,
       totalLiabilities: summary.totalLiabilities,
       monthIncome,
       monthExpense,
       monthSavings,
+      transferTotal,
+      txCount,
+      savingsRate,
+      avgDailyExpense,
       monthNetDelta: monthIncome - monthExpense,
       assetAllocation,
       ownerBreakdown,
+      walletPerformance,
       categoryBreakdown,
+      topExpenses,
       dailyTrend14d,
       cashflow6m
     };

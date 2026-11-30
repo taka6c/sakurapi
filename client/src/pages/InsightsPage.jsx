@@ -1,20 +1,44 @@
-import { formatCompactRp, formatMonthLabel, formatRp, shiftMonth } from '../lib/formatters.js';
+import { motion } from 'framer-motion';
+import {
+  CARD_THEMES,
+  formatCompactRp,
+  formatDateIndo,
+  formatMonthLabel,
+  formatRp,
+  getWalletOwners,
+  shiftMonth
+} from '../lib/formatters.js';
 import AssetBubbleChart from '../components/AssetBubbleChart.jsx';
 import { CashflowBarChart, DailySpendTrendChart } from '../components/TrendCharts.jsx';
 import { EmptyState } from '../components/StateViews.jsx';
 import { ChevronLeftIcon, ChevronRightIcon } from '../components/Icons.jsx';
 import AnimatedNumber from '../components/AnimatedNumber.jsx';
 
+const PERIOD_MODES = [
+  { id: 'month', label: 'Per Bulan' },
+  { id: 'year', label: 'Per Tahun' },
+  { id: 'all', label: 'Semua Waktu' }
+];
+
 export default function InsightsPage({
   month,
+  insightsFilter,
+  onChangeInsightsFilter,
   onChangeMonth,
   insights,
+  accounts = [],
+  settings = {},
   hideBalances,
   theme,
   onOpenQuickLog,
   onLoadDemo
 }) {
   if (!insights) return null;
+
+  const mode = insightsFilter?.mode || insights.mode || 'month';
+  const year = insightsFilter?.year || insights.year || month.slice(0, 4);
+  const owner = insightsFilter?.owner || insights.owner || 'all';
+  const walletOwners = getWalletOwners(settings, accounts);
 
   const hasAnyData =
     insights.netWorth !== 0 ||
@@ -23,41 +47,141 @@ export default function InsightsPage({
     (insights.assetAllocation || []).length > 0;
 
   const isSurplus = insights.monthNetDelta >= 0;
+  const periodLabel =
+    mode === 'all'
+      ? 'Semua Waktu'
+      : mode === 'year'
+        ? `Tahun ${year}`
+        : formatMonthLabel(month);
+
+  function setMode(nextMode) {
+    if (onChangeInsightsFilter) {
+      onChangeInsightsFilter((prev) => ({ ...prev, mode: nextMode }));
+    }
+  }
+
+  function setOwner(nextOwner) {
+    if (onChangeInsightsFilter) {
+      onChangeInsightsFilter((prev) => ({ ...prev, owner: nextOwner }));
+    }
+  }
+
+  function stepPeriod(delta) {
+    if (mode === 'year') {
+      const nextY = String((Number(year) || 2026) + delta);
+      if (onChangeInsightsFilter) {
+        onChangeInsightsFilter((prev) => ({ ...prev, year: nextY, month: `${nextY}-${prev.month.slice(5, 7)}` }));
+      }
+    } else {
+      onChangeMonth(shiftMonth(month, delta));
+    }
+  }
 
   return (
     <div className="space-y-5">
-      {/* Month Navigator */}
+      {/* Period Mode Switcher, Navigator & Owner Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="inline-flex rounded-2xl p-1 border"
+            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            role="tablist"
+            aria-label="Pilih rentang waktu analisa"
+          >
+            {PERIOD_MODES.map((m) => {
+              const active = mode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setMode(m.id)}
+                  className="relative min-h-10 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-colors"
+                  style={{ color: active ? '#FFFFFF' : 'var(--text-secondary)' }}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="insights-mode-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                      className="absolute inset-0 rounded-xl"
+                      style={{ backgroundColor: 'var(--sage-btn)' }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{m.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {mode !== 'all' && (
+            <div
+              className="inline-flex items-center gap-1 p-1 rounded-2xl border"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => stepPeriod(-1)}
+                aria-label={mode === 'year' ? 'Tahun sebelumnya' : 'Bulan sebelumnya'}
+                className="min-w-10 min-h-10 flex items-center justify-center rounded-xl"
+              >
+                <ChevronLeftIcon size={18} />
+              </button>
+              <span className="px-2.5 font-display font-bold text-xs sm:text-sm" style={{ color: 'var(--text-primary)' }}>
+                {periodLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => stepPeriod(1)}
+                aria-label={mode === 'year' ? 'Tahun berikutnya' : 'Bulan berikutnya'}
+                className="min-w-10 min-h-10 flex items-center justify-center rounded-xl"
+              >
+                <ChevronRightIcon size={18} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Owner Filter Pills */}
         <div
-          className="inline-flex items-center gap-1 p-1 rounded-2xl border"
+          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl border"
           style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          role="tablist"
+          aria-label="Filter analisa berdasarkan pemilik dompet"
         >
-          <button
-            type="button"
-            onClick={() => onChangeMonth(shiftMonth(month, -1))}
-            aria-label="Bulan sebelumnya"
-            className="min-w-11 min-h-11 flex items-center justify-center rounded-xl"
-          >
-            <ChevronLeftIcon size={18} />
-          </button>
-          <span className="px-3 font-display font-bold text-sm sm:text-base" style={{ color: 'var(--text-primary)' }}>
-            {formatMonthLabel(month)}
-          </span>
-          <button
-            type="button"
-            onClick={() => onChangeMonth(shiftMonth(month, 1))}
-            aria-label="Bulan berikutnya"
-            className="min-w-11 min-h-11 flex items-center justify-center rounded-xl"
-          >
-            <ChevronRightIcon size={18} />
-          </button>
+          {[{ id: 'all', label: 'Gabungan' }, ...walletOwners.map((o) => ({ id: o, label: o }))].map((tab) => {
+            const active = owner.toLowerCase() === tab.id.toLowerCase();
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setOwner(tab.id)}
+                className="relative min-h-10 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors"
+                style={{ color: active ? '#FFFFFF' : 'var(--text-secondary)' }}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="insights-owner-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                    className="absolute inset-0 rounded-xl"
+                    style={{ backgroundColor: 'var(--sage-btn)' }}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {!hasAnyData ? (
         <EmptyState
           title="Belum Ada Data Untuk Dianalisa"
-          description="Catat transaksi atau tambahkan saldo dompet Anda agar grafik alokasi aset, tren belanja harian, dan arus kas bulanan muncul secara otomatis."
+          description="Catat transaksi, impor mutasi rekening, atau tambahkan saldo dompet Anda agar grafik alokasi aset, performa dompet, dan arus kas muncul otomatis."
           actionLabel="Catat Transaksi Pertama"
           onAction={() => onOpenQuickLog('expense')}
           secondaryLabel="Muat Data Contoh"
@@ -65,20 +189,31 @@ export default function InsightsPage({
         />
       ) : (
         <div className="space-y-5">
-          {/* Top Row: Net Worth Summary + Asset Allocation Bubbles */}
+          {/* Top Row: Net Worth + 5 Key Metrics + Asset Allocation Bubbles */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <section
-              aria-label="Ringkasan kekayaan bersih dan arus bulan ini"
+              aria-label="Ringkasan kekayaan bersih dan indikator keuangan"
               className="lg:col-span-5 rounded-3xl p-5 sm:p-6 border space-y-4"
               style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
-              <div>
-                <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
-                  Kekayaan Bersih
-                </h2>
-                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  Total aset positif dikurangi kewajiban
-                </p>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
+                    {owner === 'all' ? 'Kekayaan Bersih Gabungan' : `Kekayaan Bersih ${owner}`}
+                  </h2>
+                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    Periode: <strong>{periodLabel}</strong> ({insights.txCount || 0} transaksi)
+                  </p>
+                </div>
+                <span
+                  className="px-2.5 py-1 rounded-xl text-xs font-bold tabular-nums"
+                  style={{
+                    backgroundColor: (insights.savingsRate || 0) >= 20 ? 'var(--income-bg)' : 'var(--bg-subtle)',
+                    color: (insights.savingsRate || 0) >= 20 ? 'var(--income)' : 'var(--text-primary)'
+                  }}
+                >
+                  Tabung {insights.savingsRate || 0}%
+                </span>
               </div>
 
               <div>
@@ -89,11 +224,11 @@ export default function InsightsPage({
                   className="text-xs sm:text-sm font-semibold tabular-nums mt-1.5"
                   style={{ color: isSurplus ? 'var(--income)' : 'var(--danger-ink)' }}
                 >
-                  <AnimatedNumber value={insights.monthNetDelta} masked={hideBalances} signed /> ({isSurplus ? 'Surplus' : 'Defisit'} pada {formatMonthLabel(month)})
+                  <AnimatedNumber value={insights.monthNetDelta} masked={hideBalances} signed /> ({isSurplus ? 'Surplus' : 'Defisit'} pada {periodLabel})
                 </p>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 pt-2">
+              <div className="grid grid-cols-3 gap-2 pt-1">
                 <div className="rounded-2xl px-2 py-3 text-center" style={{ backgroundColor: 'var(--bg-subtle)' }} title={formatRp(insights.monthIncome, { masked: hideBalances })}>
                   <p className="text-xs font-bold tabular-nums whitespace-nowrap" style={{ color: 'var(--income)' }}>
                     {formatCompactRp(insights.monthIncome, { masked: hideBalances })}
@@ -106,16 +241,11 @@ export default function InsightsPage({
                   </p>
                   <p className="text-[11px] mt-1" style={{ color: 'var(--text-secondary)' }}>Pengeluaran</p>
                 </div>
-                <div className="rounded-2xl px-2 py-3 text-center" style={{ backgroundColor: 'var(--bg-subtle)' }} title={formatRp(Math.abs(insights.monthNetDelta), { masked: hideBalances })}>
-                  <p
-                    className="text-xs font-bold tabular-nums whitespace-nowrap"
-                    style={{ color: isSurplus ? 'var(--income)' : 'var(--danger-ink)' }}
-                  >
-                    {formatCompactRp(Math.abs(insights.monthNetDelta), { masked: hideBalances })}
+                <div className="rounded-2xl px-2 py-3 text-center" style={{ backgroundColor: 'var(--bg-subtle)' }} title={formatRp(insights.avgDailyExpense || 0, { masked: hideBalances })}>
+                  <p className="text-xs font-bold tabular-nums whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
+                    {formatCompactRp(insights.avgDailyExpense || 0, { masked: hideBalances })}
                   </p>
-                  <p className="text-[11px] mt-1" style={{ color: 'var(--text-secondary)' }}>
-                    {isSurplus ? 'Surplus' : 'Defisit'}
-                  </p>
+                  <p className="text-[11px] mt-1" style={{ color: 'var(--text-secondary)' }}>Rata-rata/Hari</p>
                 </div>
               </div>
             </section>
@@ -130,7 +260,7 @@ export default function InsightsPage({
                   Di Mana Dana Pasangan Tersimpan?
                 </h2>
                 <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  Proporsi saldo rekening bank, dompet digital, dan cash tunai per pemilik
+                  Proporsi saldo rekening bank, dompet digital, dan cash tunai per pemilik ({periodLabel})
                 </p>
               </div>
 
@@ -139,7 +269,7 @@ export default function InsightsPage({
                   {insights.ownerBreakdown.map((ob) => (
                     <div
                       key={ob.owner}
-                      className="rounded-2xl p-3 border"
+                      className="rounded-2xl p-3 border space-y-1"
                       style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -147,15 +277,16 @@ export default function InsightsPage({
                           Atas Nama {ob.owner}
                         </span>
                         <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                          {ob.count} dompet
+                          {ob.count} dompet | Cash: {formatCompactRp(ob.cash, { masked: hideBalances })}
                         </span>
                       </div>
-                      <p className="font-display font-bold text-base tabular-nums mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                      <p className="font-display font-bold text-base tabular-nums" style={{ color: 'var(--text-primary)' }}>
                         {formatRp(ob.netWorth, { masked: hideBalances })}
                       </p>
-                      <p className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                        Cash tunai: {formatRp(ob.cash, { masked: hideBalances })}
-                      </p>
+                      <div className="flex items-center justify-between text-[11px] tabular-nums pt-0.5">
+                        <span style={{ color: 'var(--income)' }}>+{formatCompactRp(ob.income || 0, { masked: hideBalances })}</span>
+                        <span style={{ color: 'var(--danger-ink)' }}>-{formatCompactRp(ob.expense || 0, { masked: hideBalances })}</span>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -168,6 +299,77 @@ export default function InsightsPage({
               />
             </section>
           </div>
+
+          {/* Per-Wallet Performance in Selected Period */}
+          {Array.isArray(insights.walletPerformance) && insights.walletPerformance.length > 0 && (
+            <section
+              aria-label="Performa mutasi per dompet pada periode terpilih"
+              className="rounded-3xl p-5 sm:p-6 border space-y-4"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
+                    Arus Dana Per Dompet ({periodLabel})
+                  </h2>
+                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    Pergerakan uang masuk, uang keluar, dan saldo terkini di setiap rekening &amp; cash
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {insights.walletPerformance.map((w) => {
+                  const cardTheme = CARD_THEMES[w.color_theme] || CARD_THEMES.sage;
+                  return (
+                    <div
+                      key={w.id}
+                      className="rounded-2xl p-3.5 border space-y-2"
+                      style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ background: cardTheme.bg }}
+                            aria-hidden="true"
+                          />
+                          <span className="font-display font-bold text-sm truncate" style={{ color: 'var(--text-primary)' }}>
+                            {w.name}
+                          </span>
+                        </div>
+                        <span
+                          className="px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0"
+                          style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-secondary)' }}
+                        >
+                          {w.owner}
+                        </span>
+                      </div>
+
+                      <p className="font-display font-bold text-base tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                        {formatRp(w.balance, { masked: hideBalances })}
+                      </p>
+
+                      <div className="grid grid-cols-2 gap-2 pt-1 border-t text-[11px] tabular-nums" style={{ borderColor: 'var(--border-subtle)' }}>
+                        <div>
+                          <span className="block" style={{ color: 'var(--text-secondary)' }}>Masuk ({periodLabel})</span>
+                          <span className="font-bold" style={{ color: 'var(--income)' }}>
+                            +{formatCompactRp(w.inflow, { masked: hideBalances })}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="block" style={{ color: 'var(--text-secondary)' }}>Keluar ({periodLabel})</span>
+                          <span className="font-bold" style={{ color: 'var(--danger-ink)' }}>
+                            -{formatCompactRp(w.outflow, { masked: hideBalances })}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* Middle Row: 14-Day Daily Budget Limit Trend + Category Breakdown */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -191,15 +393,15 @@ export default function InsightsPage({
               style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
               <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
-                Ke Mana Pengeluaran Bulan Ini?
+                Ke Mana Pengeluaran {periodLabel}?
               </h2>
               <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>
-                Urutan kategori belanja terbesar pada {formatMonthLabel(month)}
+                Urutan kategori belanja terbesar pada {periodLabel}
               </p>
 
               {(insights.categoryBreakdown || []).length === 0 ? (
                 <p className="text-sm py-4" style={{ color: 'var(--text-secondary)' }}>
-                  Belum ada pengeluaran pada bulan ini.
+                  Belum ada pengeluaran pada periode ini.
                 </p>
               ) : (
                 <ul className="space-y-3">
@@ -224,20 +426,63 @@ export default function InsightsPage({
             </section>
           </div>
 
-          {/* Bottom Row: 6-Month Income vs Expense */}
-          <section
-            aria-label="Perbandingan pemasukan dan pengeluaran 6 bulan"
-            className="rounded-3xl p-5 sm:p-6 border"
-            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
-            <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
-              Bagaimana Arus Kas 6 Bulan Terakhir?
-            </h2>
-            <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>
-              Perbandingan total pemasukan dan pengeluaran bulanan
-            </p>
-            <CashflowBarChart data={insights.cashflow6m} hideBalances={hideBalances} />
-          </section>
+          {/* Bottom Row: Cashflow Chart (6M or 12M) + Top 5 Biggest Expenses */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <section
+              aria-label="Perbandingan pemasukan dan pengeluaran"
+              className="lg:col-span-8 rounded-3xl p-5 sm:p-6 border"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            >
+              <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
+                {mode === 'year' ? `Arus Kas 12 Bulan Tahun ${year}` : 'Bagaimana Arus Kas 6 Bulan Terakhir?'}
+              </h2>
+              <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>
+                Perbandingan total pemasukan dan pengeluaran bulanan
+              </p>
+              <CashflowBarChart data={insights.cashflow6m} hideBalances={hideBalances} />
+            </section>
+
+            <section
+              aria-label="5 pengeluaran terbesar pada periode ini"
+              className="lg:col-span-4 rounded-3xl p-5 sm:p-6 border"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            >
+              <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
+                5 Pengeluaran Terbesar
+              </h2>
+              <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>
+                Transaksi keluar terbesar pada {periodLabel}
+              </p>
+
+              {(insights.topExpenses || []).length === 0 ? (
+                <p className="text-sm py-4" style={{ color: 'var(--text-secondary)' }}>
+                  Belum ada pengeluaran pada periode ini.
+                </p>
+              ) : (
+                <ul className="space-y-2.5">
+                  {insights.topExpenses.map((tx, idx) => (
+                    <li
+                      key={tx.id}
+                      className="rounded-2xl p-3 border flex items-center justify-between gap-2"
+                      style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                          #{idx + 1} {tx.note || tx.category}
+                        </p>
+                        <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                          {tx.account_name} ({tx.account_owner}) | {formatDateIndo(tx.occurred_date)}
+                        </p>
+                      </div>
+                      <span className="font-display font-bold text-xs sm:text-sm tabular-nums shrink-0" style={{ color: 'var(--danger-ink)' }}>
+                        -{formatRp(tx.amount, { masked: hideBalances })}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
         </div>
       )}
     </div>

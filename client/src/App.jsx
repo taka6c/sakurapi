@@ -26,6 +26,12 @@ import { CloseIcon } from './components/Icons.jsx';
 export default function App() {
   const [activeTab, setActiveTab] = useState('wallet');
   const [month, setMonth] = useState(getCurrentMonth());
+  const [insightsFilter, setInsightsFilter] = useState(() => ({
+    mode: 'month',
+    month: getCurrentMonth(),
+    year: getCurrentMonth().slice(0, 4),
+    owner: 'all'
+  }));
   const [theme, setTheme] = useState(() => localStorage.getItem('sakurapi_theme') || 'light');
   const [hideBalances, setHideBalances] = useState(() => localStorage.getItem('sakurapi_hide') === 'true');
 
@@ -72,14 +78,14 @@ export default function App() {
     localStorage.setItem('sakurapi_hide', String(hideBalances));
   }, [hideBalances]);
 
-  const refreshAll = useCallback(async (targetMonth = month) => {
+  const refreshAll = useCallback(async (targetMonth = month, targetInsights = insightsFilter) => {
     try {
       const [accRes, txRes, budRes, goalRes, insRes, setRes] = await Promise.all([
         api.getAccounts(),
         api.getTransactions({ limit: 300 }),
         api.getBudgets(targetMonth),
         api.getGoals(),
-        api.getInsights(targetMonth),
+        api.getInsights(targetInsights),
         api.getSettings()
       ]);
 
@@ -98,11 +104,11 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [month]);
+  }, [month, insightsFilter]);
 
   useEffect(() => {
-    refreshAll(month);
-  }, [month, refreshAll]);
+    refreshAll(month, insightsFilter);
+  }, [month, insightsFilter, refreshAll]);
 
   function handleToggleTheme() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -415,9 +421,13 @@ export default function App() {
 
               {activeTab === 'insights' && (
                 <InsightsPage
-                  month={month}
-                  onChangeMonth={setMonth}
+                  month={insightsFilter.month}
+                  insightsFilter={insightsFilter}
+                  onChangeInsightsFilter={setInsightsFilter}
+                  onChangeMonth={(nextM) => setInsightsFilter((prev) => ({ ...prev, month: nextM, year: nextM.slice(0, 4) }))}
                   insights={insightsData}
+                  accounts={accounts}
+                  settings={settings}
                   hideBalances={hideBalances}
                   theme={theme}
                   onOpenQuickLog={handleOpenQuickLog}
