@@ -602,6 +602,99 @@ function parseMyBcaMobileBlocks(lines, { effectiveMonth, sourceAccountId, accoun
   return results.length > 0 ? results : null;
 }
 
+function parseDanaMobileBlocks(lines, { effectiveMonth, sourceAccountId, accounts = [], settings = {} }) {
+  const fullText = lines.join('\n');
+  const hasDanaCue = /(DANA\s*Statement|Riwayat\s*Transaksi|Isi\s*Saldo|Kirim\s*Uang|Terima\s*Uang)/i.test(fullText);
+  const hasRpAmount = /[+-]?\s*Rp\s*\d{1,3}(?:\.\d{3})+/i.test(fullText);
+  const monthNamesPattern = 'jan|januari|january|feb|februari|february|mar|maret|march|apr|april|mei|may|jun|juni|june|jul|juli|july|agu|agustus|aug|august|ags|sep|sept|september|okt|oktober|oct|october|nov|november|nop|des|desember|dec|december';
+  const dateRegex = new RegExp(`(\\d{1,2})\\s+(${monthNamesPattern})\\s+(20\\d{2})`, 'i');
+
+  if (!hasDanaCue || !hasRpAmount || !dateRegex.test(fullText)) {
+    return null;
+  }
+
+  const results = [];
+  let pendingTitle = '';
+  let pendingAmount = 0;
+  let pendingIsNegative = true;
+  let pendingDate = '';
+
+  const flushEntry = () => {
+    if (pendingAmount <= 0 || !pendingDate) return;
+    const note = cleanStatementDescription(pendingTitle || (pendingIsNegative ? 'Transaksi DANA' : 'Isi Saldo DANA'));
+    const isCredit = !pendingIsNegative || /\b(isi\s*saldo|terima\s*uang|cashback|refund)\b/i.test(note);
+    const initialType = isCredit ? 'income' : 'expense';
+    const matchedWalletId =
+      initialType === 'expense'
+        ? detectInternalWalletMatch(note, sourceAccountId, accounts, settings)
+        : null;
+    const txType = matchedWalletId ? 'transfer' : initialType;
+    const category = guessCategoryFromDescription(note, txType, settings);
+
+    results.push({
+      id: `dana-${results.length + 1}-${Date.now()}`,
+      selected: true,
+      occurred_date: pendingDate,
+      type: txType,
+      amount: pendingAmount,
+      category,
+      account_id: sourceAccountId,
+      to_account_id: matchedWalletId,
+      note
+    });
+
+    pendingTitle = '';
+    pendingAmount = 0;
+    pendingIsNegative = true;
+    pendingDate = '';
+  };
+
+  for (const line of lines) {
+    if (/^(Riwayat\s*Transaksi|Berlangsung|Selesai|DANA\s*Statement|Klik\s*di\s*sini|Urutkan|Filter|\d{1,2}:\d{2}\b)/i.test(line)) {
+      continue;
+    }
+
+    const dm = line.match(dateRegex);
+    const am = line.match(/([+-])?\s*Rp\s*(\d{1,3}(?:\.\d{3})+|\d+)/i);
+
+    if (am) {
+      if (pendingAmount > 0 && pendingDate) {
+        flushEntry();
+      }
+      pendingIsNegative = am[1] === '-';
+      pendingAmount = parseIndonesianAmount(am[2]);
+      const leftover = line.replace(am[0], '').replace(dateRegex, '').replace(/[•·|]/g, ' ').trim();
+      if (leftover && !pendingTitle) {
+        pendingTitle = leftover;
+      }
+    }
+
+    if (dm) {
+      const dd = dm[1].padStart(2, '0');
+      const mmKey = dm[2].toLowerCase() === 'ags' ? 'agu' : dm[2].toLowerCase();
+      const mm = MONTH_MAP[mmKey] || (effectiveMonth || getTodayDate().slice(0, 7)).slice(5, 7);
+      const yyyy = dm[3];
+      pendingDate = `${yyyy}-${mm}-${dd}`;
+    }
+
+    if (!am && !dm) {
+      if (pendingAmount > 0 && pendingDate) {
+        flushEntry();
+      }
+      const cleaned = line.replace(/[•·|]/g, ' ').trim();
+      if (cleaned.length >= 2) {
+        pendingTitle = cleaned;
+      }
+    }
+
+    if (pendingAmount > 0 && pendingDate) {
+      flushEntry();
+    }
+  }
+
+  return results.length > 0 ? results : null;
+}
+
 export function parseCsvOrTabLines(rawText, { fallbackMonth = '', fileName = '', sourceAccountId = '', accounts = [], settings = {} } = {}) {
   const detectedPeriod = detectPeriodMonthFromText(rawText, fileName);
   const effectiveMonth = detectedPeriod || fallbackMonth || getTodayDate().slice(0, 7);
@@ -611,7 +704,7 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', fileName = '',
     .map((l) => l.trim())
     .filter(Boolean);
 
-  // 0. Check if text matches myBCA Mobile App OCR layout
+  // 0a. Check if text matches myBCA Mobile App OCR layout
   const myBcaMobileResults = parseMyBcaMobileBlocks(lines, {
     effectiveMonth,
     sourceAccountId,
@@ -620,6 +713,17 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', fileName = '',
   });
   if (myBcaMobileResults && myBcaMobileResults.length > 0) {
     return myBcaMobileResults;
+  }
+
+  // 0b. Check if text matches DANA Mobile App OCR layout
+  const danaMobileResults = parseDanaMobileBlocks(lines, {
+    effectiveMonth,
+    sourceAccountId,
+    accounts,
+    settings
+  });
+  if (danaMobileResults && danaMobileResults.length > 0) {
+    return danaMobileResults;
   }
 
   // 1. Check if text matches multi-line BCA / Indonesian Bank e-Statement format
