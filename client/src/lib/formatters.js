@@ -78,6 +78,7 @@ export function formatTimeShort(isoStr) {
 export const EXPENSE_CATEGORIES = [
   'Makan & Minum',
   'Transportasi',
+  'Cicilan & Leasing',
   'Belanja Harian',
   'Tagihan & Listrik',
   'Rumah & Sewa',
@@ -94,6 +95,34 @@ export const INCOME_CATEGORIES = [
   'Hadiah & Refund',
   'Pemasukan Lainnya'
 ];
+
+export function getExpenseCategories(settings = {}) {
+  const custom = Array.isArray(settings?.custom_expense_categories)
+    ? settings.custom_expense_categories
+    : [];
+  const merged = [...EXPENSE_CATEGORIES];
+  for (const item of custom) {
+    const clean = String(item || '').trim();
+    if (clean && !merged.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      merged.splice(merged.length - 1, 0, clean);
+    }
+  }
+  return merged;
+}
+
+export function getIncomeCategories(settings = {}) {
+  const custom = Array.isArray(settings?.custom_income_categories)
+    ? settings.custom_income_categories
+    : [];
+  const merged = [...INCOME_CATEGORIES];
+  for (const item of custom) {
+    const clean = String(item || '').trim();
+    if (clean && !merged.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      merged.splice(merged.length - 1, 0, clean);
+    }
+  }
+  return merged;
+}
 
 export const ACCOUNT_TYPES = [
   { value: 'bank', label: 'Rekening Bank' },

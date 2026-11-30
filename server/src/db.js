@@ -117,7 +117,9 @@ const DEFAULT_SETTINGS = {
   sheets_auto_sync: 'true',
   sheets_last_sync: '',
   sheets_last_error: '',
-  demo_mode: 'false'
+  demo_mode: 'false',
+  custom_expense_categories: '[]',
+  custom_income_categories: '[]'
 };
 
 const insertSettingStmt = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');

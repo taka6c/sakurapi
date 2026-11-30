@@ -115,9 +115,24 @@ export default function App() {
   }
 
   async function handleSubmitTransaction(payload, editingId) {
+    const fee = !editingId && payload.type === 'transfer' ? Math.max(0, Number(payload.transfer_fee) || 0) : 0;
+    const cleanPayload = { ...payload };
+    delete cleanPayload.transfer_fee;
+
     const res = editingId
-      ? await api.updateTransaction(editingId, payload)
-      : await api.createTransaction(payload);
+      ? await api.updateTransaction(editingId, cleanPayload)
+      : await api.createTransaction(cleanPayload);
+
+    if (fee > 0) {
+      await api.createTransaction({
+        type: 'expense',
+        amount: fee,
+        category: 'Biaya Admin Transfer',
+        account_id: cleanPayload.account_id,
+        occurred_date: cleanPayload.occurred_date,
+        note: `Biaya admin transfer${cleanPayload.note ? ` (${cleanPayload.note})` : ''}`
+      });
+    }
 
     await refreshAll(month);
 
@@ -128,9 +143,35 @@ export default function App() {
     } else if (res.dailyBudget?.warning80Triggered) {
       playWarningPing(res.dailyBudget.volume);
       notify(`Peringatan: Belanja hari ini mencapai ${res.dailyBudget.percent}% dari batas harian.`, 'warning');
+    } else if (cleanPayload.type === 'transfer') {
+      notify('Transfer antar dompet dicatat (saldo berpindah tanpa menggandakan total dana).', 'success');
     } else {
       notify(editingId ? 'Transaksi berhasil diperbarui.' : 'Transaksi berhasil dicatat.', 'success');
     }
+  }
+
+  async function handleAddCustomCategory(categoryName, categoryType = 'expense') {
+    const clean = String(categoryName || '').trim();
+    if (!clean) return;
+    const key = categoryType === 'income' ? 'custom_income_categories' : 'custom_expense_categories';
+    const existing = Array.isArray(settings?.[key]) ? settings[key] : [];
+    if (existing.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      notify(`Kategori "${clean}" sudah ada.`, 'info');
+      return;
+    }
+    const updatedList = [...existing, clean];
+    const res = await api.updateSettings({ [key]: updatedList });
+    setSettings(res.settings || {});
+    notify(`Kategori "${clean}" berhasil ditambahkan.`, 'success');
+  }
+
+  async function handleRemoveCustomCategory(categoryName, categoryType = 'expense') {
+    const key = categoryType === 'income' ? 'custom_income_categories' : 'custom_expense_categories';
+    const existing = Array.isArray(settings?.[key]) ? settings[key] : [];
+    const updatedList = existing.filter((c) => c !== categoryName);
+    const res = await api.updateSettings({ [key]: updatedList });
+    setSettings(res.settings || {});
+    notify(`Kategori "${categoryName}" dihapus.`, 'info');
   }
 
   async function handleDeleteTransaction(id) {
@@ -321,6 +362,8 @@ export default function App() {
                   month={month}
                   onChangeMonth={setMonth}
                   budgetData={budgetData}
+                  settings={settings}
+                  onAddCustomCategory={handleAddCustomCategory}
                   hideBalances={hideBalances}
                   onSaveBudget={handleSaveBudget}
                   onDeleteBudget={handleDeleteBudget}
@@ -373,6 +416,8 @@ export default function App() {
                   theme={theme}
                   onToggleTheme={handleToggleTheme}
                   onSaveSettings={handleSaveSettings}
+                  onAddCustomCategory={handleAddCustomCategory}
+                  onRemoveCustomCategory={handleRemoveCustomCategory}
                   onTestAlarm={handleTestAlarm}
                   onSyncNow={handleSyncNow}
                   onPullSheets={handlePullSheets}
@@ -392,6 +437,8 @@ export default function App() {
         editingTx={quickLogState.editingTx}
         accounts={accounts}
         dailyBudget={dailyBudget}
+        settings={settings}
+        onAddCustomCategory={handleAddCustomCategory}
         onClose={() => setQuickLogState((s) => ({ ...s, open: false, editingTx: null }))}
         onSubmit={handleSubmitTransaction}
       />

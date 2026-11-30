@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { motion } from 'framer-motion';
 import { formatCompactRp, formatRp } from '../lib/formatters.js';
 
 export function DailySpendTrendChart({ data = [], hideBalances = false }) {
@@ -82,7 +83,7 @@ export function DailySpendTrendChart({ data = [], hideBalances = false }) {
                 style={{ cursor: 'pointer' }}
               >
                 <rect x={x - 3} y={0} width={barW + 6} height={chartH + 24} fill="transparent" />
-                <rect
+                <motion.rect
                   x={x}
                   y={y}
                   width={barW}
@@ -91,6 +92,10 @@ export function DailySpendTrendChart({ data = [], hideBalances = false }) {
                   fill={fill}
                   stroke={isActive ? 'var(--text-primary)' : 'none'}
                   strokeWidth={isActive ? 1.2 : 0}
+                  initial={{ scaleY: 0 }}
+                  animate={{ scaleY: 1 }}
+                  transition={{ delay: idx * 0.025, type: 'spring', stiffness: 260, damping: 24 }}
+                  style={{ transformOrigin: `${x + barW / 2}px ${chartH}px` }}
                 />
                 {idx % 2 === 0 && (
                   <text

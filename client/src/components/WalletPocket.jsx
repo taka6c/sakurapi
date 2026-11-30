@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CARD_THEMES, formatRp } from '../lib/formatters.js';
 import { EyeIcon, EyeOffIcon, PlusIcon, EditIcon, ChevronRightIcon } from './Icons.jsx';
+import AnimatedNumber from './AnimatedNumber.jsx';
 
 export default function WalletPocket({
   accounts = [],
@@ -13,6 +14,7 @@ export default function WalletPocket({
   onEditAccount
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [hoveredCardId, setHoveredCardId] = useState(null);
 
   const visibleAccounts = expanded ? accounts : accounts.slice(0, 5);
   const initials = (settings.profile_initials || 'SR').slice(0, 2).toUpperCase();
@@ -25,8 +27,10 @@ export default function WalletPocket({
           <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
             {accounts.length} Dompet Terhubung
           </span>
-          <button
+          <motion.button
             type="button"
+            whileHover={{ x: 2 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
             className="min-h-11 px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors"
@@ -37,7 +41,7 @@ export default function WalletPocket({
               size={14}
               className={`transition-transform duration-200 ${expanded ? 'rotate-90' : ''}`}
             />
-          </button>
+          </motion.button>
         </div>
       )}
 
@@ -55,15 +59,23 @@ export default function WalletPocket({
                 const availableCredit = acc.type === 'credit' && acc.credit_limit > 0
                   ? Math.max(0, Number(acc.credit_limit) + Number(acc.balance))
                   : null;
+                const isHovered = hoveredCardId === acc.id;
 
                 return (
                   <motion.div
                     key={acc.id}
                     layout
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                    initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                    animate={{
+                      opacity: 1,
+                      y: !expanded && isHovered ? -8 : 0,
+                      scale: isHovered ? 1.012 : 1
+                    }}
+                    exit={{ opacity: 0, y: -10, scale: 0.96 }}
+                    whileTap={{ scale: 0.985 }}
+                    transition={{ type: 'spring', stiffness: 380, damping: 26, delay: expanded ? index * 0.03 : 0 }}
+                    onMouseEnter={() => setHoveredCardId(acc.id)}
+                    onMouseLeave={() => setHoveredCardId(null)}
                     style={{
                       background: theme.bg,
                       boxShadow: 'var(--shadow-card-stack)',
@@ -100,20 +112,22 @@ export default function WalletPocket({
                         </div>
                         <div className="text-right shrink-0">
                           <p className="font-display font-bold text-sm sm:text-base tabular-nums">
-                            {formatRp(acc.balance, { masked: hideBalances })}
+                            <AnimatedNumber value={acc.balance} masked={hideBalances} />
                           </p>
                         </div>
                       </button>
 
                       {expanded && (
-                        <button
+                        <motion.button
                           type="button"
+                          whileHover={{ scale: 1.06 }}
+                          whileTap={{ scale: 0.92 }}
                           onClick={() => onEditAccount(acc)}
                           aria-label={`Edit ${acc.name}`}
                           className="min-w-11 min-h-11 flex items-center justify-center rounded-xl bg-white/15 hover:bg-white/25 text-white shrink-0 transition-colors"
                         >
                           <EditIcon size={16} />
-                        </button>
+                        </motion.button>
                       )}
                     </div>
                   </motion.div>
@@ -125,11 +139,12 @@ export default function WalletPocket({
       )}
 
       {/* Tactile Sage Leather Wallet Pocket */}
-      <div
+      <motion.div
+        layout
+        transition={{ type: 'spring', stiffness: 340, damping: 28 }}
         className={`pocket-surface rounded-3xl p-5 sm:p-6 border border-white/15 relative z-20 ${accounts.length > 0 && !expanded ? '-mt-4' : 'mt-2'}`}
         style={{ boxShadow: 'var(--shadow-lift)' }}
       >
-        {/* Subtle pocket lip curve */}
         <div
           className="absolute top-0 left-1/2 -translate-x-1/2 w-28 h-2.5 rounded-b-full bg-black/15"
           aria-hidden="true"
@@ -167,42 +182,49 @@ export default function WalletPocket({
               <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--pocket-ink-soft)' }}>
                 Total Kekayaan Bersih
               </span>
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.9 }}
                 onClick={onToggleHide}
                 aria-label={hideBalances ? 'Tampilkan nominal saldo' : 'Sembunyikan nominal saldo'}
                 className="min-w-11 min-h-11 -my-2 flex items-center justify-center rounded-xl hover:bg-white/15 transition-colors"
                 style={{ color: 'var(--pocket-ink)' }}
               >
                 {hideBalances ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
-              </button>
+              </motion.button>
             </div>
             <p
               className="font-display font-bold text-2xl sm:text-4xl tracking-tight tabular-nums mt-0.5 truncate"
               style={{ color: 'var(--pocket-ink)' }}
             >
-              {formatRp(summary.netWorth, { masked: hideBalances })}
+              <AnimatedNumber value={summary.netWorth} masked={hideBalances} />
             </p>
             {accounts.length > 0 && (
               <p className="text-xs mt-1.5 tabular-nums" style={{ color: 'var(--pocket-ink-soft)' }}>
-                Aset {formatRp(summary.totalAssets, { masked: hideBalances })}
-                {summary.totalLiabilities > 0
-                  ? ` | Tagihan ${formatRp(summary.totalLiabilities, { masked: hideBalances })}`
-                  : ''}
+                Aset <AnimatedNumber value={summary.totalAssets} masked={hideBalances} />
+                {summary.totalLiabilities > 0 ? (
+                  <>
+                    {' | Tagihan '}
+                    <AnimatedNumber value={summary.totalLiabilities} masked={hideBalances} />
+                  </>
+                ) : null}
               </p>
             )}
           </div>
 
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.07, rotate: 90 }}
+            whileTap={{ scale: 0.92 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 22 }}
             onClick={onAddAccount}
             aria-label="Tambah dompet atau rekening baru"
-            className="min-w-12 min-h-12 w-12 h-12 rounded-full bg-white/20 hover:bg-white/30 border border-white/25 flex items-center justify-center text-white shrink-0 transition-transform active:scale-95"
+            className="min-w-12 min-h-12 w-12 h-12 rounded-full bg-white/20 hover:bg-white/30 border border-white/25 flex items-center justify-center text-white shrink-0"
           >
             <PlusIcon size={22} />
-          </button>
+          </motion.button>
         </div>
-      </div>
+      </motion.div>
     </section>
   );
 }

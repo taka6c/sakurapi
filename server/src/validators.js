@@ -92,5 +92,7 @@ export const settingsUpdateSchema = z.object({
   sheets_spreadsheet_id: z.string().trim().max(200).optional(),
   sheets_service_email: z.string().trim().max(200).optional(),
   sheets_private_key: z.string().max(10000).optional(),
-  sheets_auto_sync: z.boolean().optional()
+  sheets_auto_sync: z.boolean().optional(),
+  custom_expense_categories: z.array(z.string().trim().min(1).max(50)).max(60).optional(),
+  custom_income_categories: z.array(z.string().trim().min(1).max(50)).max(60).optional()
 });

@@ -1,7 +1,22 @@
 import { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import { api } from '../lib/api.js';
-import { formatRp } from '../lib/formatters.js';
-import { BellAlarmIcon, CheckIcon, CopyIcon, DownloadIcon, SyncIcon } from '../components/Icons.jsx';
+import {
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+  formatRp
+} from '../lib/formatters.js';
+import { BellAlarmIcon, CheckIcon, CloseIcon, CopyIcon, DownloadIcon, PlusIcon, SyncIcon } from '../components/Icons.jsx';
+
+const QUICK_CUSTOM_PRESETS = [
+  'Cicilan Motor Leasing',
+  'Cicilan Mobil',
+  'Cicilan KPR',
+  'Paylater & Pinjaman',
+  'Asuransi & BPJS',
+  'Zakat & Infaq',
+  'Langganan Digital'
+];
 
 export default function SettingsPage({
   settings,
@@ -9,6 +24,8 @@ export default function SettingsPage({
   theme,
   onToggleTheme,
   onSaveSettings,
+  onAddCustomCategory,
+  onRemoveCustomCategory,
   onTestAlarm,
   onSyncNow,
   onPullSheets,
@@ -16,6 +33,8 @@ export default function SettingsPage({
   onClearDemo,
   onNotify
 }) {
+  const [newCategoryInput, setNewCategoryInput] = useState('');
+  const [newCategoryType, setNewCategoryType] = useState('expense');
   const [profileName, setProfileName] = useState(settings?.profile_name || 'Pengguna SakuRapi');
   const [profileInitials, setProfileInitials] = useState(settings?.profile_initials || 'SR');
   const [profileAvatar, setProfileAvatar] = useState(settings?.profile_avatar || '');
@@ -242,6 +261,189 @@ export default function SettingsPage({
               Hapus Foto
             </button>
           )}
+        </div>
+      </section>
+
+      {/* Section 1B: Setup Manual Kategori Pengeluaran & Pemasukan */}
+      <section
+        aria-label="Setup manual kategori pengeluaran dan pemasukan"
+        className="rounded-3xl p-5 sm:p-6 border space-y-4"
+        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+      >
+        <div>
+          <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
+            Kategori Pengeluaran &amp; Pemasukan (Setup Manual)
+          </h2>
+          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            Tambahkan kategori khusus sesuai kebutuhan Anda seperti Cicilan di Leasing, KPR, Paylater, atau sumber pemasukan baru
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+          <div className="sm:col-span-3">
+            <label htmlFor="custom-cat-type" className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+              Jenis Kategori
+            </label>
+            <select
+              id="custom-cat-type"
+              value={newCategoryType}
+              onChange={(e) => setNewCategoryType(e.target.value)}
+              className="w-full min-h-11 px-3.5 rounded-xl border text-sm font-medium"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            >
+              <option value="expense">Pengeluaran</option>
+              <option value="income">Pemasukan</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-6">
+            <label htmlFor="custom-cat-name" className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+              Nama Kategori Baru
+            </label>
+            <input
+              id="custom-cat-name"
+              type="text"
+              maxLength={50}
+              placeholder="Contoh: Cicilan Motor Leasing / FIF / Adira"
+              value={newCategoryInput}
+              onChange={(e) => setNewCategoryInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (newCategoryInput.trim() && onAddCustomCategory) {
+                    onAddCustomCategory(newCategoryInput.trim(), newCategoryType);
+                    setNewCategoryInput('');
+                  }
+                }
+              }}
+              className="w-full min-h-11 px-3.5 rounded-xl border text-sm font-medium"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+          </div>
+
+          <div className="sm:col-span-3">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              onClick={() => {
+                if (!newCategoryInput.trim()) {
+                  onNotify('Ketik nama kategori terlebih dahulu.', 'error');
+                  return;
+                }
+                if (onAddCustomCategory) {
+                  onAddCustomCategory(newCategoryInput.trim(), newCategoryType);
+                  setNewCategoryInput('');
+                }
+              }}
+              className="w-full min-h-11 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-1.5"
+              style={{ backgroundColor: 'var(--sage-btn)' }}
+            >
+              <PlusIcon size={16} />
+              <span>Tambah Kategori</span>
+            </motion.button>
+          </div>
+        </div>
+
+        {/* 1-Click Preset Chips for Leasing & Installments */}
+        <div>
+          <p className="text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>
+            Tambah Cepat Kategori Cicilan &amp; Tagihan:
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {QUICK_CUSTOM_PRESETS.map((preset) => {
+              const alreadyAdded = (settings?.custom_expense_categories || []).some(
+                (c) => c.toLowerCase() === preset.toLowerCase()
+              );
+              return (
+                <motion.button
+                  key={preset}
+                  type="button"
+                  whileTap={{ scale: 0.95 }}
+                  disabled={alreadyAdded}
+                  onClick={() => onAddCustomCategory && onAddCustomCategory(preset, 'expense')}
+                  className="min-h-9 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-opacity disabled:opacity-50"
+                  style={{
+                    backgroundColor: alreadyAdded ? 'var(--sage-soft)' : 'var(--bg-subtle)',
+                    borderColor: alreadyAdded ? 'var(--sage-600)' : 'var(--border-subtle)',
+                    color: 'var(--text-primary)'
+                  }}
+                >
+                  {alreadyAdded ? `Aktif: ${preset}` : `+ ${preset}`}
+                </motion.button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Active Custom Categories List */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div>
+            <p className="text-xs font-bold mb-2" style={{ color: 'var(--text-primary)' }}>
+              Daftar Kategori Pengeluaran Aktif
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {EXPENSE_CATEGORIES.map((cat) => (
+                <span
+                  key={cat}
+                  className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium border"
+                  style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                >
+                  {cat}
+                </span>
+              ))}
+              {(settings?.custom_expense_categories || []).map((cat) => (
+                <span
+                  key={cat}
+                  className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg text-xs font-bold border"
+                  style={{ backgroundColor: 'var(--sage-soft)', borderColor: 'var(--sage-600)', color: 'var(--text-primary)' }}
+                >
+                  <span>{cat}</span>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveCustomCategory && onRemoveCustomCategory(cat, 'expense')}
+                    aria-label={`Hapus kategori kustom ${cat}`}
+                    className="w-5 h-5 rounded-md flex items-center justify-center hover:bg-black/10"
+                  >
+                    <CloseIcon size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="text-xs font-bold mb-2" style={{ color: 'var(--text-primary)' }}>
+              Daftar Kategori Pemasukan Aktif
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {INCOME_CATEGORIES.map((cat) => (
+                <span
+                  key={cat}
+                  className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium border"
+                  style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                >
+                  {cat}
+                </span>
+              ))}
+              {(settings?.custom_income_categories || []).map((cat) => (
+                <span
+                  key={cat}
+                  className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg text-xs font-bold border"
+                  style={{ backgroundColor: 'var(--income-bg)', borderColor: 'var(--income)', color: 'var(--income)' }}
+                >
+                  <span>{cat}</span>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveCustomCategory && onRemoveCustomCategory(cat, 'income')}
+                    aria-label={`Hapus kategori pemasukan ${cat}`}
+                    className="w-5 h-5 rounded-md flex items-center justify-center hover:bg-black/10"
+                  >
+                    <CloseIcon size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 

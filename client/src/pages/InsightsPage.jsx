@@ -3,6 +3,7 @@ import AssetBubbleChart from '../components/AssetBubbleChart.jsx';
 import { CashflowBarChart, DailySpendTrendChart } from '../components/TrendCharts.jsx';
 import { EmptyState } from '../components/StateViews.jsx';
 import { ChevronLeftIcon, ChevronRightIcon } from '../components/Icons.jsx';
+import AnimatedNumber from '../components/AnimatedNumber.jsx';
 
 export default function InsightsPage({
   month,
@@ -82,13 +83,13 @@ export default function InsightsPage({
 
               <div>
                 <p className="font-display font-bold text-3xl sm:text-4xl tabular-nums" style={{ color: 'var(--text-primary)' }}>
-                  {formatRp(insights.netWorth, { masked: hideBalances })}
+                  <AnimatedNumber value={insights.netWorth} masked={hideBalances} />
                 </p>
                 <p
                   className="text-xs sm:text-sm font-semibold tabular-nums mt-1.5"
                   style={{ color: isSurplus ? 'var(--income)' : 'var(--danger-ink)' }}
                 >
-                  {formatRp(insights.monthNetDelta, { masked: hideBalances, signed: true })} ({isSurplus ? 'Surplus' : 'Defisit'} pada {formatMonthLabel(month)})
+                  <AnimatedNumber value={insights.monthNetDelta} masked={hideBalances} signed /> ({isSurplus ? 'Surplus' : 'Defisit'} pada {formatMonthLabel(month)})
                 </p>
               </div>
 

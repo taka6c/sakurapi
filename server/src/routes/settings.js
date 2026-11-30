@@ -18,6 +18,16 @@ const codeGsPath = path.resolve(__dirname, '../../../google-sheets/Code.gs');
 
 const router = Router();
 
+function parseJsonArray(raw) {
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(raw || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function buildPublicSettings() {
   const s = getSettingsMap();
   return {
@@ -38,7 +48,9 @@ function buildPublicSettings() {
     sheets_auto_sync: s.sheets_auto_sync === 'true',
     sheets_last_sync: s.sheets_last_sync || '',
     sheets_last_error: s.sheets_last_error || '',
-    demo_mode: s.demo_mode === 'true'
+    demo_mode: s.demo_mode === 'true',
+    custom_expense_categories: parseJsonArray(s.custom_expense_categories),
+    custom_income_categories: parseJsonArray(s.custom_income_categories)
   };
 }
 
@@ -59,7 +71,11 @@ router.put('/', (req, res, next) => {
       if (key === 'sheets_private_key' && String(value).trim() === '') {
         continue; // keep existing private key unless explicitly replaced
       }
-      setSetting(key, typeof value === 'boolean' ? String(value) : String(value));
+      if (Array.isArray(value)) {
+        setSetting(key, JSON.stringify(value));
+      } else {
+        setSetting(key, typeof value === 'boolean' ? String(value) : String(value));
+      }
     }
     res.json({
       settings: buildPublicSettings(),

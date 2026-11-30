@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { motion } from 'framer-motion';
 import {
-  EXPENSE_CATEGORIES,
+  getExpenseCategories,
   formatCompactRp,
   formatMonthLabel,
   formatRp,
@@ -15,6 +16,8 @@ export default function BudgetsPage({
   month,
   onChangeMonth,
   budgetData,
+  settings = {},
+  onAddCustomCategory,
   hideBalances,
   onSaveBudget,
   onDeleteBudget,
@@ -23,9 +26,12 @@ export default function BudgetsPage({
   onUnmute,
   onOpenSettings
 }) {
+  const expenseCategories = getExpenseCategories(settings);
   const [modalOpen, setModalOpen] = useState(false);
-  const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
+  const [category, setCategory] = useState(expenseCategories[0]);
   const [limitAmount, setLimitAmount] = useState('');
+  const [addingCat, setAddingCat] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -34,11 +40,24 @@ export default function BudgetsPage({
   const unbudgeted = budgetData?.unbudgetedCategories || [];
   const dailyBudget = budgetData?.dailyBudget || null;
 
-  function openAddModal(prefillCategory = EXPENSE_CATEGORIES[0], prefillLimit = '') {
+  function openAddModal(prefillCategory = expenseCategories[0], prefillLimit = '') {
     setCategory(prefillCategory);
     setLimitAmount(prefillLimit ? String(prefillLimit) : '');
+    setAddingCat(false);
+    setNewCatName('');
     setError('');
     setModalOpen(true);
+  }
+
+  async function handleSaveInlineCategory() {
+    const clean = newCatName.trim();
+    if (!clean) return;
+    if (onAddCustomCategory) {
+      await onAddCustomCategory(clean, 'expense');
+    }
+    setCategory(clean);
+    setNewCatName('');
+    setAddingCat(false);
   }
 
   async function handleSubmit(e) {
@@ -283,9 +302,20 @@ export default function BudgetsPage({
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="budget-category" className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              Kategori
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="budget-category" className="block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                Kategori
+              </label>
+              <button
+                type="button"
+                onClick={() => setAddingCat((v) => !v)}
+                className="text-xs font-bold flex items-center gap-1"
+                style={{ color: 'var(--sage-600)' }}
+              >
+                <PlusIcon size={13} />
+                <span>{addingCat ? 'Tutup' : 'Kategori Baru'}</span>
+              </button>
+            </div>
             <select
               id="budget-category"
               value={category}
@@ -293,10 +323,41 @@ export default function BudgetsPage({
               className="w-full min-h-11 px-3.5 rounded-xl border text-sm font-medium"
               style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
             >
-              {EXPENSE_CATEGORIES.map((c) => (
+              {expenseCategories.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
+
+            {addingCat && (
+              <div
+                className="mt-2 rounded-2xl p-3 border flex flex-wrap items-center gap-2"
+                style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+              >
+                <label htmlFor="budget-new-cat" className="sr-only">Nama kategori anggaran baru</label>
+                <input
+                  id="budget-new-cat"
+                  type="text"
+                  maxLength={50}
+                  placeholder="Contoh: Cicilan Motor Leasing"
+                  value={newCatName}
+                  onChange={(e) => setNewCatName(e.target.value)}
+                  className="flex-1 min-w-[160px] min-h-10 px-3 rounded-xl border text-xs font-medium"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)'
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveInlineCategory}
+                  className="min-h-10 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white"
+                  style={{ backgroundColor: 'var(--sage-btn)' }}
+                >
+                  Tambah &amp; Pilih
+                </button>
+              </div>
+            )}
           </div>
 
           <div>

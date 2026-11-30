@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { formatRp } from '../lib/formatters.js';
 import { BellAlarmIcon, BellOffIcon } from './Icons.jsx';
+import AnimatedNumber from './AnimatedNumber.jsx';
 
 export default function DailyBudgetGuard({
   dailyBudget,
@@ -10,6 +12,8 @@ export default function DailyBudgetGuard({
   onUnmute,
   onConfigureLimit
 }) {
+  const [ringKey, setRingKey] = useState(0);
+
   if (!dailyBudget) return null;
 
   const {
@@ -57,15 +61,28 @@ export default function DailyBudgetGuard({
         ? 'Pengeluaran Aman'
         : 'Batas Belum Diatur';
 
+  function handleTestClick() {
+    setRingKey((k) => k + 1);
+    if (onTestAlarm) onTestAlarm();
+  }
+
   return (
-    <section
+    <motion.section
+      layout
       aria-label="Penjaga Budget Harian"
       className="rounded-3xl p-5 border transition-colors"
       style={cardStyle}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div
+          <motion.div
+            key={`${ringKey}-${status}`}
+            animate={
+              ringKey > 0 || isExceeded
+                ? { rotate: [0, -16, 16, -12, 12, -6, 6, 0], scale: [1, 1.08, 1] }
+                : { rotate: 0, scale: 1 }
+            }
+            transition={{ duration: 0.6 }}
             className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
             style={{
               backgroundColor: isExceeded ? 'var(--danger)' : isWarning ? 'var(--warning)' : 'var(--sage-soft)',
@@ -73,7 +90,7 @@ export default function DailyBudgetGuard({
             }}
           >
             {isMutedToday || !alarmEnabled ? <BellOffIcon size={20} /> : <BellAlarmIcon size={20} />}
-          </div>
+          </motion.div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display font-bold text-base">
@@ -100,9 +117,11 @@ export default function DailyBudgetGuard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <motion.button
             type="button"
-            onClick={onTestAlarm}
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={handleTestClick}
             className="min-h-11 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors"
             style={{
               backgroundColor: 'var(--bg-surface)',
@@ -111,30 +130,34 @@ export default function DailyBudgetGuard({
             }}
           >
             Uji Suara Alarm
-          </button>
+          </motion.button>
           {isMutedToday ? (
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.95 }}
               onClick={onUnmute}
               className="min-h-11 px-3.5 py-2 rounded-xl text-xs font-semibold text-white"
               style={{ backgroundColor: 'var(--sage-btn)' }}
             >
               Aktifkan Alarm Lagi
-            </button>
+            </motion.button>
           ) : (
             isExceeded && (
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.95 }}
                 onClick={onMuteToday}
                 className="min-h-11 px-3.5 py-2 rounded-xl text-xs font-semibold text-white"
                 style={{ backgroundColor: 'var(--danger)' }}
               >
                 Mute Hari Ini
-              </button>
+              </motion.button>
             )
           )}
-          <button
+          <motion.button
             type="button"
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.95 }}
             onClick={onConfigureLimit}
             className="min-h-11 px-3.5 py-2 rounded-xl text-xs font-semibold border"
             style={{
@@ -144,7 +167,7 @@ export default function DailyBudgetGuard({
             }}
           >
             Atur Batas
-          </button>
+          </motion.button>
         </div>
       </div>
 
@@ -152,7 +175,7 @@ export default function DailyBudgetGuard({
         <div className="mt-4">
           <div className="flex items-baseline justify-between gap-2 text-xs sm:text-sm font-semibold tabular-nums mb-2">
             <span>
-              Terpakai hari ini: {formatRp(spent, { masked: hideBalances })}
+              Terpakai hari ini: <AnimatedNumber value={spent} masked={hideBalances} />
             </span>
             <span>
               Maksimal {formatRp(limit, { masked: hideBalances })} ({percent}%)
@@ -177,6 +200,6 @@ export default function DailyBudgetGuard({
           </div>
         </div>
       )}
-    </section>
+    </motion.section>
   );
 }

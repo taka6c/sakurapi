@@ -53,7 +53,9 @@ function getDefaultState() {
       sheets_auto_sync: true,
       sheets_last_sync: '',
       sheets_last_error: '',
-      demo_mode: false
+      demo_mode: false,
+      custom_expense_categories: [],
+      custom_income_categories: []
     }
   };
 }
@@ -270,13 +272,17 @@ function buildDatasets(state) {
 }
 
 let autoSyncRunning = false;
+let autoSyncQueued = false;
 
 function triggerCloudAutoSync() {
   const state = loadState();
   if (state.settings.sheets_mode !== 'apps_script' || !state.settings.sheets_auto_sync || !state.settings.sheets_webhook_url) {
     return;
   }
-  if (autoSyncRunning) return;
+  if (autoSyncRunning) {
+    autoSyncQueued = true;
+    return;
+  }
   autoSyncRunning = true;
   setTimeout(async () => {
     try {
@@ -285,6 +291,10 @@ function triggerCloudAutoSync() {
       // error stored in settings.sheets_last_error
     } finally {
       autoSyncRunning = false;
+      if (autoSyncQueued) {
+        autoSyncQueued = false;
+        triggerCloudAutoSync();
+      }
     }
   }, 80);
 }
@@ -407,6 +417,14 @@ export const cloudApi = {
 
   async createTransaction(body) {
     const state = loadState();
+    if (body.type === 'transfer') {
+      if (!body.to_account_id) {
+        throw new Error('Dompet tujuan wajib dipilih untuk transfer.');
+      }
+      if (body.to_account_id === body.account_id) {
+        throw new Error('Dompet asal dan tujuan tidak boleh sama agar dana tidak terhitung ganda.');
+      }
+    }
     const now = nowIso();
     const today = getTodayDate();
     const occurredDate = body.occurred_date || today;
@@ -877,18 +895,23 @@ export const cloudApi = {
   },
 
   async syncSheets() {
-    const state = loadState();
-    const datasets = buildDatasets(state);
+    const snapshot = loadState();
+    const syncedIds = new Set(snapshot.transactions.map((tx) => tx.id));
+    const datasets = buildDatasets(snapshot);
     try {
-      const res = await callAppsScriptDirect(state.settings.sheets_webhook_url, {
+      const res = await callAppsScriptDirect(snapshot.settings.sheets_webhook_url, {
         action: 'full_sync',
         datasets
       });
       const syncedAt = nowIso();
-      state.transactions = state.transactions.map((tx) => ({ ...tx, sync_status: 'synced' }));
-      state.settings.sheets_last_sync = syncedAt;
-      state.settings.sheets_last_error = '';
-      saveState(state);
+      // Re-load latest state after async network call so transactions created while syncing are never overwritten
+      const latestState = loadState();
+      latestState.transactions = latestState.transactions.map((tx) =>
+        syncedIds.has(tx.id) ? { ...tx, sync_status: 'synced' } : tx
+      );
+      latestState.settings.sheets_last_sync = syncedAt;
+      latestState.settings.sheets_last_error = '';
+      saveState(latestState);
       return {
         ok: true,
         syncedAt,
@@ -899,11 +922,12 @@ export const cloudApi = {
           Target_Tabungan: datasets.Target_Tabungan.length
         },
         detail: res,
-        settings: state.settings
+        settings: latestState.settings
       };
     } catch (err) {
-      state.settings.sheets_last_error = err?.message || 'Sinkronisasi gagal.';
-      saveState(state);
+      const latestState = loadState();
+      latestState.settings.sheets_last_error = err?.message || 'Sinkronisasi gagal.';
+      saveState(latestState);
       throw err;
     }
   },

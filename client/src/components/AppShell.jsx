@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { motion } from 'framer-motion';
 import { formatRp } from '../lib/formatters.js';
 import {
   SakuRapiLogo,
@@ -443,15 +444,25 @@ export default function AppShell({
                   type="button"
                   onClick={() => onSelectTab(id)}
                   aria-current={active ? 'page' : undefined}
-                  className="min-h-12 py-1 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors"
+                  className="relative min-h-12 py-1 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors"
                   style={{
-                    backgroundColor: active ? 'var(--sage-soft)' : 'transparent',
                     color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
                     fontWeight: active ? 700 : 500
                   }}
                 >
-                  <Icon size={18} />
-                  <span className="text-[11px] leading-tight truncate max-w-full">{label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="mobile-nav-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                      className="absolute inset-0 rounded-full"
+                      style={{ backgroundColor: 'var(--sage-soft)' }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10 flex flex-col items-center gap-0.5">
+                    <Icon size={18} />
+                    <span className="text-[11px] leading-tight truncate max-w-full">{label}</span>
+                  </span>
                 </button>
               );
             })}

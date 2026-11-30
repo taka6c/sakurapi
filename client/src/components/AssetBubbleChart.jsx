@@ -143,8 +143,10 @@ export default function AssetBubbleChart({ allocation = [], hideBalances = false
                 <motion.g
                   key={c.id}
                   initial={{ scale: 0.7, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ delay: idx * 0.05, type: 'spring', stiffness: 260, damping: 22 }}
+                  animate={{ scale: isSelected ? 1.05 : 1, opacity: 1 }}
+                  whileHover={{ scale: 1.07 }}
+                  whileTap={{ scale: 0.94 }}
+                  transition={{ delay: idx * 0.04, type: 'spring', stiffness: 280, damping: 20 }}
                   style={{ transformOrigin: `${c.x}px ${c.y}px`, cursor: 'pointer' }}
                   onClick={() => setSelectedId(c.id)}
                   tabIndex={0}

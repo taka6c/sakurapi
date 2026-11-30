@@ -160,13 +160,21 @@ export default function GoalsPage({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setStatusTab(t.id)}
-                className="min-h-11 px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors"
+                className="relative min-h-11 px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors"
                 style={{
-                  backgroundColor: active ? 'var(--sage-btn)' : 'transparent',
                   color: active ? '#FFFFFF' : 'var(--text-secondary)'
                 }}
               >
-                {t.label} ({count})
+                {active && (
+                  <motion.span
+                    layoutId="goal-tab-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                    className="absolute inset-0 rounded-full"
+                    style={{ backgroundColor: 'var(--sage-btn)' }}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{t.label} ({count})</span>
               </button>
             );
           })}
@@ -254,8 +262,13 @@ export default function GoalsPage({
           {visibleGoals.map((goal) => {
             const isDone = goal.status === 'completed';
             return (
-              <article
+              <motion.article
                 key={goal.id}
+                layout
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                whileHover={{ y: -2 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 26 }}
                 className="rounded-3xl p-5 border flex flex-col justify-between gap-4"
                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
               >
@@ -355,7 +368,7 @@ export default function GoalsPage({
                     </button>
                   </div>
                 </div>
-              </article>
+              </motion.article>
             );
           })}
         </div>
