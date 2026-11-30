@@ -106,61 +106,76 @@ export default function MutationImportModal({
       let combinedRows = [];
       let combinedRawText = [];
       const detectedMonthsSet = new Set();
+      let failedFilesCount = 0;
 
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const lowerName = (file.name || '').toLowerCase();
-        const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp)$/i.test(lowerName);
-        const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+        try {
+          const lowerName = (file.name || '').toLowerCase();
+          const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp)$/i.test(lowerName);
+          const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
 
-        if (isImage && i === 0) {
-          setImagePreviewUrl(URL.createObjectURL(file));
-        }
+          if (isImage && i === 0) {
+            setImagePreviewUrl(URL.createObjectURL(file));
+          }
 
-        if ((isImage || isPdf) && useGemini && geminiKey.trim()) {
-          setScanStatus(`Membaca berkas ${i + 1}/${files.length} (${file.name}) dengan Gemini AI Vision...`);
-          const fileMonth = detectPeriodMonthFromText('', file.name) || fallbackMonth;
-          const aiRows = await extractMutationsWithGeminiAi(file, geminiKey.trim(), {
-            fallbackMonth: fileMonth,
+          if ((isImage || isPdf) && useGemini && geminiKey.trim()) {
+            setScanStatus(`Membaca berkas ${i + 1}/${files.length} (${file.name}) dengan Gemini AI Vision...`);
+            const fileMonth = detectPeriodMonthFromText('', file.name) || fallbackMonth;
+            const aiRows = await extractMutationsWithGeminiAi(file, geminiKey.trim(), {
+              fallbackMonth: fileMonth,
+              sourceAccountId,
+              accounts,
+              settings
+            });
+            aiRows.forEach((r) => {
+              if (r.occurred_date) detectedMonthsSet.add(r.occurred_date.slice(0, 7));
+            });
+            combinedRows.push(...aiRows);
+            continue;
+          }
+
+          let extractedText = '';
+          if (isPdf) {
+            extractedText = await extractTextFromPdfFile(file, (msg) => setScanStatus(`Berkas ${i + 1}/${files.length}: ${msg}`));
+          } else if (isImage) {
+            extractedText = await extractTextFromImageFile(file, (msg) => setScanStatus(`Berkas ${i + 1}/${files.length}: ${msg}`));
+          } else {
+            setScanStatus(`Membaca berkas ${i + 1}/${files.length} (${file.name})...`);
+            extractedText = await file.text();
+          }
+
+          combinedRawText.push(extractedText);
+          const detectedMonth = detectPeriodMonthFromText(extractedText, file.name);
+          if (detectedMonth) {
+            detectedMonthsSet.add(detectedMonth);
+            setFallbackMonth(detectedMonth);
+          }
+          const parsed = parseCsvOrTabLines(extractedText, {
+            fallbackMonth: detectedMonth || fallbackMonth,
+            fileName: file.name,
             sourceAccountId,
             accounts,
             settings
           });
-          aiRows.forEach((r) => {
+          parsed.forEach((r) => {
             if (r.occurred_date) detectedMonthsSet.add(r.occurred_date.slice(0, 7));
           });
-          combinedRows.push(...aiRows);
-          continue;
+          combinedRows.push(...parsed);
+        } catch {
+          failedFilesCount += 1;
         }
-
-        let extractedText = '';
-        if (isPdf) {
-          extractedText = await extractTextFromPdfFile(file, (msg) => setScanStatus(`Berkas ${i + 1}/${files.length}: ${msg}`));
-        } else if (isImage) {
-          extractedText = await extractTextFromImageFile(file, (msg) => setScanStatus(`Berkas ${i + 1}/${files.length}: ${msg}`));
-        } else {
-          setScanStatus(`Membaca berkas ${i + 1}/${files.length} (${file.name})...`);
-          extractedText = await file.text();
-        }
-
-        combinedRawText.push(extractedText);
-        const detectedMonth = detectPeriodMonthFromText(extractedText, file.name);
-        if (detectedMonth) {
-          detectedMonthsSet.add(detectedMonth);
-          setFallbackMonth(detectedMonth);
-        }
-        const parsed = parseCsvOrTabLines(extractedText, {
-          fallbackMonth: detectedMonth || fallbackMonth,
-          fileName: file.name,
-          sourceAccountId,
-          accounts,
-          settings
-        });
-        parsed.forEach((r) => {
-          if (r.occurred_date) detectedMonthsSet.add(r.occurred_date.slice(0, 7));
-        });
-        combinedRows.push(...parsed);
       }
+
+      // Deduplicate overlapping rows across multiple scroll screenshots
+      const seenBatchSigs = new Set();
+      combinedRows = combinedRows.filter((r) => {
+        const normNote = String(r.note || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 40);
+        const sig = `${r.occurred_date}|${r.type}|${Math.round(Number(r.amount || 0))}|${normNote}`;
+        if (seenBatchSigs.has(sig)) return false;
+        seenBatchSigs.add(sig);
+        return true;
+      });
 
       if (combinedRawText.length > 0) {
         setRawText(combinedRawText.join('\n'));

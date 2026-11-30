@@ -513,6 +513,95 @@ function detectInternalWalletMatch(desc, sourceAccountId, accounts = [], setting
   return null;
 }
 
+function parseMyBcaMobileBlocks(lines, { effectiveMonth, sourceAccountId, accounts = [], settings = {} }) {
+  const fullText = lines.join('\n');
+  if (!/\bIDR\s*[\d.,]+/i.test(fullText) || !/(TRANSAKSI DEBIT|TRSF E-BANKING|BI-FAST|TARIKAN ATM|BIAYA ADM|KARTU DEBIT)/i.test(fullText)) {
+    return null;
+  }
+
+  const fallbackYear = (effectiveMonth || getTodayDate().slice(0, 7)).slice(0, 4);
+  const fallbackMonthNum = (effectiveMonth || getTodayDate().slice(0, 7)).slice(5, 7);
+  const monthNamesPattern = 'jan|januari|january|feb|februari|february|mar|maret|march|apr|april|mei|may|jun|juni|june|jul|juli|july|agu|agustus|aug|august|sep|sept|september|okt|oktober|oct|october|nov|november|nop|des|desember|dec|december';
+
+  const results = [];
+  let currentDate = `${fallbackYear}-${fallbackMonthNum}-01`;
+  let buffer = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    // Match "02 Nov 2026" or "02\nNov\n2026" or "02 Nov"
+    const inlineDate = line.match(new RegExp(`^(\\d{1,2})\\s+(${monthNamesPattern})(?:\\s+(20\\d{2}))?$`, 'i'));
+    if (inlineDate) {
+      const dd = inlineDate[1].padStart(2, '0');
+      const mm = MONTH_MAP[inlineDate[2].toLowerCase()] || fallbackMonthNum;
+      const yyyy = inlineDate[3] || fallbackYear;
+      currentDate = `${yyyy}-${mm}-${dd}`;
+      buffer = [];
+      continue;
+    }
+
+    if (/^\d{1,2}$/.test(line) && i + 1 < lines.length) {
+      const nextLine = lines[i + 1];
+      const nextMonthMatch = nextLine.match(new RegExp(`^(${monthNamesPattern})(?:\\s+(20\\d{2}))?$`, 'i'));
+      if (nextMonthMatch) {
+        const dd = line.padStart(2, '0');
+        const mm = MONTH_MAP[nextMonthMatch[1].toLowerCase()] || fallbackMonthNum;
+        let yyyy = nextMonthMatch[2] || fallbackYear;
+        if (!nextMonthMatch[2] && i + 2 < lines.length && /^20\d{2}$/.test(lines[i + 2])) {
+          yyyy = lines[i + 2];
+          i += 2;
+        } else {
+          i += 1;
+        }
+        currentDate = `${yyyy}-${mm}-${dd}`;
+        buffer = [];
+        continue;
+      }
+    }
+
+    const idrMatch = line.match(/\bIDR\s*([\d.,]+)\b/i);
+    if (idrMatch) {
+      const amount = parseIndonesianAmount(idrMatch[1]);
+      if (amount > 0 && buffer.length > 0) {
+        const rawBlock = buffer.join(' ');
+        const isCredit = /\b(TRSF E-BANKING CR|BI-FAST CR|SWITCHING CR|KR INTERCHANGE|SETORAN|BUNGA)\b/i.test(rawBlock);
+        const cleanNote = cleanStatementDescription(
+          rawBlock.replace(/\b(TRANSAKSI DEBIT|TRSF E-BANKING CR|TRSF E-BANKING DB|BI-FAST CR|BI-FAST DB|Account Information|Account Transactions|Card|Pocket|Search|November)\b/gi, ' ')
+        );
+        if (cleanNote && cleanNote !== 'Mutasi Rekening') {
+          const initialType = isCredit ? 'income' : 'expense';
+          const matchedWalletId =
+            initialType === 'expense'
+              ? detectInternalWalletMatch(rawBlock, sourceAccountId, accounts, settings)
+              : null;
+          const txType = matchedWalletId ? 'transfer' : initialType;
+          const category = guessCategoryFromDescription(rawBlock, txType, settings);
+          results.push({
+            id: `mybca-${results.length + 1}-${Date.now()}`,
+            selected: true,
+            occurred_date: currentDate,
+            type: txType,
+            amount,
+            category,
+            account_id: sourceAccountId,
+            to_account_id: matchedWalletId,
+            note: cleanNote
+          });
+        }
+      }
+      buffer = [];
+      continue;
+    }
+
+    if (!/^(Account Information|Account Transactions|Account No\.|Card|Pocket|Search|November|721\s*-)/i.test(line)) {
+      buffer.push(line);
+    }
+  }
+
+  return results.length > 0 ? results : null;
+}
+
 export function parseCsvOrTabLines(rawText, { fallbackMonth = '', fileName = '', sourceAccountId = '', accounts = [], settings = {} } = {}) {
   const detectedPeriod = detectPeriodMonthFromText(rawText, fileName);
   const effectiveMonth = detectedPeriod || fallbackMonth || getTodayDate().slice(0, 7);
@@ -521,6 +610,17 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', fileName = '',
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
+
+  // 0. Check if text matches myBCA Mobile App OCR layout
+  const myBcaMobileResults = parseMyBcaMobileBlocks(lines, {
+    effectiveMonth,
+    sourceAccountId,
+    accounts,
+    settings
+  });
+  if (myBcaMobileResults && myBcaMobileResults.length > 0) {
+    return myBcaMobileResults;
+  }
 
   // 1. Check if text matches multi-line BCA / Indonesian Bank e-Statement format
   const bcaBlockResults = parseBankStatementBlocks(lines, {
