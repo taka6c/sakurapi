@@ -130,13 +130,30 @@ export const BCA_SEP_2026_STATEMENT_TEXT = `PERIODE : SEPTEMBER 2026
 30/09 TRANSAKSI DEBIT 00000.00PARKIR BAP 3,000.00 DB
 30/09 TRSF E-BANKING DB 38000.00 SALSABILA DWI ANGG 38,000.00 DB 10,561.91`;
 
-export function detectPeriodMonthFromText(rawText = '') {
+export function detectPeriodMonthFromText(rawText = '', fileName = '') {
   const m = String(rawText).match(/PERIODE\s*:\s*([A-Za-z]+)\s+(20\d{2})/i);
   if (m) {
     const monthKey = m[1].toLowerCase();
     const mm = MONTH_MAP[monthKey] || MONTH_MAP[monthKey.slice(0, 3)];
     if (mm) return `${m[2]}-${mm}`;
   }
+
+  // Fallback 1: YYYY-MM or MM-YYYY / MM_YYYY in filename or header
+  const combined = `${fileName} ${String(rawText).slice(0, 500)}`;
+  const ymMatch = combined.match(/\b(20\d{2})[-_/](0[1-9]|1[0-2])\b/);
+  if (ymMatch) return `${ymMatch[1]}-${ymMatch[2]}`;
+
+  const myMatch = combined.match(/\b(0[1-9]|1[0-2])[-_/](20\d{2})\b/);
+  if (myMatch) return `${myMatch[2]}-${myMatch[1]}`;
+
+  // Fallback 2: Indonesian/English month name + year anywhere in header or filename
+  const wordYearMatch = combined.match(/\b(Jan(?:uari|uary)?|Feb(?:ruari|ruary)?|Mar(?:et|ch)?|Apr(?:il)?|Mei|May|Jun(?:i|e)?|Jul(?:i|y)?|Agu(?:stus)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Okt(?:ober)?|Oct(?:ober)?|Nov(?:ember)?|Nop|Des(?:ember)?|Dec(?:ember)?)[_\s-]*(20\d{2})\b/i);
+  if (wordYearMatch) {
+    const mk = wordYearMatch[1].toLowerCase();
+    const mm = MONTH_MAP[mk] || MONTH_MAP[mk.slice(0, 3)];
+    if (mm) return `${wordYearMatch[2]}-${mm}`;
+  }
+
   return null;
 }
 
@@ -306,7 +323,7 @@ function cleanStatementDescription(rawDesc) {
 }
 
 // Specialized Multi-Line Block Parser for BCA & Indonesian Bank e-Statements (PDF & OCR)
-function parseBankStatementBlocks(lines, { effectiveMonth, sourceAccountId, settings }) {
+function parseBankStatementBlocks(lines, { effectiveMonth, sourceAccountId, accounts = [], settings }) {
   const defaultYear = effectiveMonth.slice(0, 4);
 
   // Header regex for a new BCA/Bank statement transaction row:
@@ -398,7 +415,12 @@ function parseBankStatementBlocks(lines, { effectiveMonth, sourceAccountId, sett
       else cleanNote = b.kind;
     }
 
-    const txType = isCredit ? 'income' : 'expense';
+    const initialType = isCredit ? 'income' : 'expense';
+    const matchedWalletId =
+      initialType === 'expense'
+        ? detectInternalWalletMatch(`${b.kind} ${cleanNote}`, sourceAccountId, accounts)
+        : null;
+    const txType = matchedWalletId ? 'transfer' : initialType;
     const category = guessCategoryFromDescription(`${b.kind} ${cleanNote}`, txType, settings);
 
     results.push({
@@ -409,7 +431,7 @@ function parseBankStatementBlocks(lines, { effectiveMonth, sourceAccountId, sett
       amount,
       category,
       account_id: sourceAccountId,
-      to_account_id: null,
+      to_account_id: matchedWalletId,
       note: cleanNote
     });
   }
@@ -419,23 +441,65 @@ function parseBankStatementBlocks(lines, { effectiveMonth, sourceAccountId, sett
 
 function detectInternalWalletMatch(desc, sourceAccountId, accounts = []) {
   const upper = String(desc || '').toUpperCase();
+  const sourceAcc = accounts.find((a) => a.id === sourceAccountId);
+  const sourceOwner = String(sourceAcc?.owner || '').toUpperCase();
   const otherAccounts = accounts.filter((a) => a.id !== sourceAccountId);
+  if (otherAccounts.length === 0) return null;
 
+  // 1. ATM Cash Withdrawal -> Cash Tunai wallet of same owner
+  if (/(TARIKAN\s*ATM|TARIK\s*TUNAI|ATM\s*WITHDRAW)/i.test(upper)) {
+    const cashMatch =
+      otherAccounts.find((a) => a.type === 'cash' && String(a.owner || '').toUpperCase() === sourceOwner) ||
+      otherAccounts.find((a) => a.type === 'cash');
+    if (cashMatch) return cashMatch.id;
+  }
+
+  // 2. Top-up / Transfer to E-Wallet or another Bank (GoPay, DANA, SeaBank, OVO, ShopeePay, Mandiri, BCA)
+  const providerPatterns = [
+    { key: 'GOPAY', regex: /(GOPAY|70001)/ },
+    { key: 'DANA', regex: /(DANA|39010)/ },
+    { key: 'SEABANK', regex: /SEABANK/ },
+    { key: 'OVO', regex: /\bOVO\b/ },
+    { key: 'SHOPEEPAY', regex: /SHOPEEPAY/ },
+    { key: 'MANDIRI', regex: /MANDIRI/ }
+  ];
+  for (const p of providerPatterns) {
+    if (p.regex.test(upper) && /(TOP\s*UP|TOPUP|TRSF|TRANSFER|TF|ISI\s*SALDO|PINDAH|E-BANKING|SWITCHING|BI-FAST|70001|39010)/.test(upper)) {
+      const sameOwnerMatch = otherAccounts.find(
+        (a) =>
+          String(a.owner || '').toUpperCase() === sourceOwner &&
+          (String(a.provider || '').toUpperCase().includes(p.key) || String(a.name || '').toUpperCase().includes(p.key))
+      );
+      if (sameOwnerMatch) return sameOwnerMatch.id;
+      const anyMatch = otherAccounts.find(
+        (a) => String(a.provider || '').toUpperCase().includes(p.key) || String(a.name || '').toUpperCase().includes(p.key)
+      );
+      if (anyMatch) return anyMatch.id;
+    }
+  }
+
+  // 3. Direct match by account name or partner owner name (e.g. SALSABILA -> Salsa's primary bank)
   for (const acc of otherAccounts) {
     const nameUpper = String(acc.name || '').toUpperCase();
     const provUpper = String(acc.provider || '').toUpperCase();
+    const ownerUpper = String(acc.owner || '').toUpperCase();
     if (
-      (provUpper.length >= 3 && upper.includes(provUpper) && /(TOP\s*UP|TRSF|TRANSFER|TF|ISI SALDO|PINDAH)/.test(upper)) ||
-      (nameUpper.length >= 4 && upper.includes(nameUpper))
+      (provUpper.length >= 3 && upper.includes(provUpper) && /(TOP\s*UP|TOPUP|TRSF|TRANSFER|TF|ISI SALDO|PINDAH)/.test(upper)) ||
+      (nameUpper.length >= 4 && upper.includes(nameUpper)) ||
+      (ownerUpper.length >= 3 && ownerUpper !== sourceOwner && upper.includes(ownerUpper) && /(TRSF|TRANSFER|BI-FAST|SWITCHING|E-BANKING)/.test(upper))
     ) {
+      if (ownerUpper.length >= 3 && ownerUpper !== sourceOwner && upper.includes(ownerUpper)) {
+        const partnerBank = otherAccounts.find((a) => String(a.owner || '').toUpperCase() === ownerUpper && a.type === 'bank');
+        if (partnerBank) return partnerBank.id;
+      }
       return acc.id;
     }
   }
   return null;
 }
 
-export function parseCsvOrTabLines(rawText, { fallbackMonth = '', sourceAccountId = '', accounts = [], settings = {} } = {}) {
-  const detectedPeriod = detectPeriodMonthFromText(rawText);
+export function parseCsvOrTabLines(rawText, { fallbackMonth = '', fileName = '', sourceAccountId = '', accounts = [], settings = {} } = {}) {
+  const detectedPeriod = detectPeriodMonthFromText(rawText, fileName);
   const effectiveMonth = detectedPeriod || fallbackMonth || getTodayDate().slice(0, 7);
 
   const lines = String(rawText || '')
@@ -447,6 +511,7 @@ export function parseCsvOrTabLines(rawText, { fallbackMonth = '', sourceAccountI
   const bcaBlockResults = parseBankStatementBlocks(lines, {
     effectiveMonth,
     sourceAccountId,
+    accounts,
     settings
   });
   if (bcaBlockResults && bcaBlockResults.length >= 2) {
@@ -714,16 +779,21 @@ Kembalikan HANYA JSON array valid.`;
     .filter((item) => Number(item.amount) > 0)
     .map((item, idx) => {
       const note = cleanStatementDescription(item.note || 'Mutasi Rekening');
-      const txType = item.type === 'income' ? 'income' : 'expense';
+      const initialType = item.type === 'income' ? 'income' : 'expense';
+      const matchedWalletId =
+        initialType === 'expense'
+          ? detectInternalWalletMatch(note, sourceAccountId, accounts)
+          : null;
+      const txType = matchedWalletId ? 'transfer' : initialType;
       return {
         id: `ai-${idx + 1}-${Date.now()}`,
         selected: true,
         occurred_date: /^\d{4}-\d{2}-\d{2}$/.test(item.occurred_date) ? item.occurred_date : `${fallbackMonth || getTodayDate().slice(0, 7)}-01`,
         type: txType,
         amount: Math.round(Number(item.amount) || 0),
-        category: item.category || guessCategoryFromDescription(note, txType, settings),
+        category: txType === 'transfer' ? 'Transfer Saldo' : (item.category || guessCategoryFromDescription(note, txType, settings)),
         account_id: sourceAccountId,
-        to_account_id: null,
+        to_account_id: matchedWalletId,
         note
       };
     });

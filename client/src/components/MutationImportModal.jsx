@@ -48,6 +48,7 @@ export default function MutationImportModal({
 
   const [scanning, setScanning] = useState(false);
   const [scanStatus, setScanStatus] = useState('');
+  const [detectedSummary, setDetectedSummary] = useState('');
   const [rows, setRows] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -94,6 +95,7 @@ export default function MutationImportModal({
 
     setError('');
     setScanning(true);
+    setDetectedSummary('');
     setImagePreviewUrl('');
 
     try {
@@ -103,6 +105,7 @@ export default function MutationImportModal({
 
       let combinedRows = [];
       let combinedRawText = [];
+      const detectedMonthsSet = new Set();
 
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
@@ -115,12 +118,16 @@ export default function MutationImportModal({
         }
 
         if ((isImage || isPdf) && useGemini && geminiKey.trim()) {
-          setScanStatus(`Membaca ${file.name} dengan Gemini AI Vision...`);
+          setScanStatus(`Membaca berkas ${i + 1}/${files.length} (${file.name}) dengan Gemini AI Vision...`);
+          const fileMonth = detectPeriodMonthFromText('', file.name) || fallbackMonth;
           const aiRows = await extractMutationsWithGeminiAi(file, geminiKey.trim(), {
-            fallbackMonth,
+            fallbackMonth: fileMonth,
             sourceAccountId,
             accounts,
             settings
+          });
+          aiRows.forEach((r) => {
+            if (r.occurred_date) detectedMonthsSet.add(r.occurred_date.slice(0, 7));
           });
           combinedRows.push(...aiRows);
           continue;
@@ -128,24 +135,29 @@ export default function MutationImportModal({
 
         let extractedText = '';
         if (isPdf) {
-          extractedText = await extractTextFromPdfFile(file, setScanStatus);
+          extractedText = await extractTextFromPdfFile(file, (msg) => setScanStatus(`Berkas ${i + 1}/${files.length}: ${msg}`));
         } else if (isImage) {
-          extractedText = await extractTextFromImageFile(file, setScanStatus);
+          extractedText = await extractTextFromImageFile(file, (msg) => setScanStatus(`Berkas ${i + 1}/${files.length}: ${msg}`));
         } else {
-          setScanStatus(`Membaca dokumen ${file.name}...`);
+          setScanStatus(`Membaca berkas ${i + 1}/${files.length} (${file.name})...`);
           extractedText = await file.text();
         }
 
         combinedRawText.push(extractedText);
-        const detectedMonth = detectPeriodMonthFromText(extractedText);
+        const detectedMonth = detectPeriodMonthFromText(extractedText, file.name);
         if (detectedMonth) {
+          detectedMonthsSet.add(detectedMonth);
           setFallbackMonth(detectedMonth);
         }
         const parsed = parseCsvOrTabLines(extractedText, {
           fallbackMonth: detectedMonth || fallbackMonth,
+          fileName: file.name,
           sourceAccountId,
           accounts,
           settings
+        });
+        parsed.forEach((r) => {
+          if (r.occurred_date) detectedMonthsSet.add(r.occurred_date.slice(0, 7));
         });
         combinedRows.push(...parsed);
       }
@@ -156,6 +168,15 @@ export default function MutationImportModal({
 
       const marked = markDuplicates(combinedRows);
       setRows(marked);
+      const transferCount = marked.filter((r) => r.type === 'transfer').length;
+      const monthList = Array.from(detectedMonthsSet).sort().join(', ');
+      if (marked.length > 0) {
+        setDetectedSummary(
+          `${files.length} berkas diproses (${marked.length} transaksi)` +
+          (monthList ? ` | Bulan otomatis: ${monthList}` : '') +
+          (transferCount > 0 ? ` | ${transferCount} otomatis masuk ke dompet tujuan (GoPay/DANA/Cash/Pasangan)` : '')
+        );
+      }
 
       if (marked.length === 0) {
         setError('Belum ditemukan baris tanggal dan nominal Rupiah otomatis dari berkas tersebut. Anda tetap bisa memeriksa teks di tab "Tempel Teks" atau klik "+ Tambah Baris Manual" di bawah.');
@@ -165,6 +186,7 @@ export default function MutationImportModal({
     } finally {
       setScanning(false);
       setScanStatus('');
+      if (e.target) e.target.value = '';
     }
   }
 
@@ -651,6 +673,15 @@ export default function MutationImportModal({
                   Baca &amp; Ekstrak Baris Mutasi
                 </motion.button>
               </div>
+            </div>
+          )}
+
+          {detectedSummary && (
+            <div
+              className="rounded-2xl p-3 border text-xs font-semibold"
+              style={{ backgroundColor: 'var(--income-bg)', borderColor: 'var(--income)', color: 'var(--income)' }}
+            >
+              {detectedSummary}
             </div>
           )}
 
