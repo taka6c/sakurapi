@@ -9,7 +9,6 @@ import {
 import { analyzeTransactionsAudit, suggestTransferTarget } from './smartAudit.js';
 
 const STORAGE_KEY = 'sakurapi_cloud_db_v1';
-const CLEAN_SLATE_KEY = 'rumy_clean_slate_v1';
 const DEFAULT_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbztVpi8Nkuno8XxYD69qizp3hEInTxvMbLe_l7G8rBGYnS6cxANu2fyEueFgYXVEQa7kg/exec';
 
 const SHORT_MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -376,27 +375,33 @@ function triggerCloudAutoSync() {
 }
 
 let initialHydratePromise = null;
+let sessionHydrated = false;
+let lastPullAt = 0;
 
 async function ensureHydratedFromSheets() {
+  if (sessionHydrated) return;
   const state = loadState();
-  if (state.hydratedFromSheets) return;
-  if (state.accounts.length > 0 || state.transactions.length > 0) {
-    state.hydratedFromSheets = true;
-    saveState(state);
-    return;
-  }
   if (state.settings.sheets_mode !== 'apps_script' || !state.settings.sheets_webhook_url) {
+    sessionHydrated = true;
     return;
   }
+  const hasPending = state.transactions.some((tx) => tx.sync_status === 'pending');
   if (!initialHydratePromise) {
-    initialHydratePromise = cloudApi.pullSheets()
-      .catch(() => {})
-      .finally(() => {
-        const s = loadState();
-        s.hydratedFromSheets = true;
-        saveState(s);
+    initialHydratePromise = (async () => {
+      try {
+        if (hasPending) {
+          await cloudApi.syncSheets();
+        } else {
+          await cloudApi.pullSheets();
+        }
+      } catch {
+        // keep local cache if offline
+      } finally {
+        sessionHydrated = true;
+        lastPullAt = Date.now();
         initialHydratePromise = null;
-      });
+      }
+    })();
   }
   await initialHydratePromise;
 }
@@ -647,31 +652,8 @@ function reconcilePartnerDataInternal(state) {
   };
 }
 
-function ensureCleanSlateOnce() {
-  try {
-    if (localStorage.getItem(CLEAN_SLATE_KEY) === 'done') return false;
-    const state = loadState();
-    state.accounts = [];
-    state.transactions = [];
-    state.budgets = [];
-    state.goals = [];
-    state.bills = [];
-    state.alarms = [];
-    state.hydratedFromSheets = true;
-    state.settings.demo_mode = false;
-    state.settings.cleaned_tx_signatures = [];
-    localStorage.setItem(CLEAN_SLATE_KEY, 'done');
-    saveState(state);
-    triggerCloudAutoSync();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export const cloudApi = {
   async getAccounts() {
-    ensureCleanSlateOnce();
     await ensureHydratedFromSheets();
     const state = loadState();
     const sorted = [...state.accounts].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
@@ -1809,9 +1791,26 @@ export const cloudApi = {
     }
   },
 
-  async pullSheets() {
+  async pullSheets({ force = true } = {}) {
+    if (autoSyncRunning) {
+      return { ok: true, skipped: true };
+    }
+    const nowMs = Date.now();
+    if (!force && nowMs - lastPullAt < 12000) {
+      return { ok: true, skipped: true };
+    }
     const state = loadState();
+    if (state.settings.sheets_mode !== 'apps_script' || !state.settings.sheets_webhook_url) {
+      return { ok: true, skipped: true };
+    }
+    const hasPending = state.transactions.some((tx) => tx.sync_status === 'pending');
+    if (!force && hasPending) {
+      await cloudApi.syncSheets();
+      return { ok: true, pushed: true };
+    }
+
     const res = await callAppsScriptDirect(state.settings.sheets_webhook_url, { action: 'pull' });
+    lastPullAt = Date.now();
     const datasets = res.datasets || {};
     const now = nowIso();
 
@@ -2047,6 +2046,17 @@ export const cloudApi = {
       settings: state.settings,
       dailyBudget: computeDailyBudgetStatus(state)
     };
+  },
+
+  async syncTwoWay() {
+    const state = loadState();
+    const hasPending = state.transactions.some((tx) => tx.sync_status === 'pending');
+    if (hasPending) {
+      const pushRes = await cloudApi.syncSheets();
+      return { mode: 'push', ...pushRes };
+    }
+    const pullRes = await cloudApi.pullSheets({ force: true });
+    return { mode: 'pull', ...pullRes };
   },
 
   async reconcileWalletActualBalance(accountId, actualBalance = 0) {

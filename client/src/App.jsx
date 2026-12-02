@@ -117,6 +117,36 @@ export default function App() {
     refreshAll(month, insightsFilter);
   }, [month, insightsFilter, refreshAll]);
 
+  // Auto-sync across devices (Android / iPhone / PC / Mac) on tab focus & every 30s
+  useEffect(() => {
+    let active = true;
+    async function backgroundPull() {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const res = await api.pullSheets({ force: false });
+        if (active && res && !res.skipped) {
+          await refreshAll(month, insightsFilter);
+        }
+      } catch {
+        // silent retry next focus/interval
+      }
+    }
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        backgroundPull();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const intervalId = setInterval(backgroundPull, 30000);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      clearInterval(intervalId);
+    };
+  }, [month, insightsFilter, refreshAll]);
+
   function handleOpenQuickLog(type = 'expense') {
     setQuickLogState({ open: true, type, editingTx: null });
   }
@@ -352,9 +382,13 @@ export default function App() {
   async function handleSyncNow() {
     setSyncing(true);
     try {
-      const res = await api.syncSheets();
+      const res = await api.syncTwoWay();
       await refreshAll(month);
-      notify(`Sinkronisasi Google Sheets selesai (${res.counts?.Transaksi || 0} transaksi).`, 'success');
+      if (res.mode === 'pull') {
+        notify(`Data terbaru dari Google Sheets dimuat (${res.imported?.Transaksi || 0} transaksi, ${res.imported?.Dompet || 0} dompet).`, 'success');
+      } else {
+        notify(`Sinkronisasi Google Sheets selesai (${res.counts?.Transaksi || 0} transaksi).`, 'success');
+      }
     } catch (err) {
       await refreshAll(month);
       notify(err?.message || 'Sinkronisasi ke Google Sheets gagal.', 'error');
