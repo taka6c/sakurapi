@@ -727,9 +727,9 @@ export default function SettingsPage({
               <p className="font-bold text-sm" style={{ color: 'var(--text-primary)' }}>
                 Panduan Pasang 2 Menit (Tanpa Google Cloud):
               </p>
-              <p>1. Buka Google Spreadsheet Anda lalu pilih menu Extensions -&gt; Apps Script.</p>
-              <p>2. Salin kode dari tombol di bawah, tempel ke editor Apps Script, lalu klik Deploy -&gt; New deployment -&gt; Web app (Who has access: Anyone).</p>
-              <p>3. Tempel URL Web App yang muncul ke kolom di bawah ini lalu klik Simpan &amp; Tes Koneksi.</p>
+              <p>1. Buka Google Spreadsheet Anda lalu pilih menu <strong>Extensions -&gt; Apps Script</strong>.</p>
+              <p>2. Klik <strong>Salin Kode Apps Script v2</strong> di bawah, ganti seluruh kode lama di editor, simpan (Ctrl+S), lalu klik <strong>Deploy -&gt; Manage deployments -&gt; ikon Edit -&gt; Version: New version -&gt; Deploy</strong>.</p>
+              <p>3. Kembali ke RUMY WALLET lalu klik <strong>Sinkron</strong> agar 7 tab rapi &amp; berwarna (Ringkasan, Dompet, Transaksi, Tenggat_Tagihan, Anggaran, Target_Tabungan, Pengaturan_Alarm) langsung terbentuk.</p>
             </div>
 
             <div className="flex flex-wrap gap-2">
@@ -740,7 +740,7 @@ export default function SettingsPage({
                 style={{ backgroundColor: 'var(--sage-btn)' }}
               >
                 {copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
-                <span>{copied ? 'Script Tersalin' : 'Salin Kode Code.gs'}</span>
+                <span>{copied ? 'Script v2 Tersalin' : 'Salin Kode Apps Script v2'}</span>
               </button>
               <button
                 type="button"
@@ -748,7 +748,7 @@ export default function SettingsPage({
                 className="min-h-11 px-3.5 py-2 rounded-xl text-xs font-semibold border"
                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
               >
-                {showScript ? 'Sembunyikan Kode' : 'Lihat Kode Code.gs'}
+                {showScript ? 'Sembunyikan Kode' : 'Lihat Kode Apps Script v2'}
               </button>
             </div>
 

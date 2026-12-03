@@ -1,0 +1,334 @@
+// Google Apps Script v2 untuk RUMY WALLET:
+// 7 Tab Rapi & Berwarna (Ringkasan, Dompet, Transaksi, Tenggat_Tagihan, Anggaran, Target_Tabungan, Pengaturan_Alarm)
+// + Warna Kode Per Kategori, Tipe, Status, & Prioritas + Grafik Pengeluaran Otomatis + Kompatibel Mundur Log_Alarm
+
+export const RUMY_APPS_SCRIPT_V2 = `/**
+ * RUMY WALLET - Google Sheets Cloud Sync Engine v2
+ * 7 Tab Rapi & Berwarna:
+ * 1. Ringkasan        (KPI Berumus Otomatis + Rekap Kategori + Grafik Donut)
+ * 2. Dompet           (Warna Pemilik & Tipe + Format Rp)
+ * 3. Transaksi        (Warna Kode Tipe & Warna Kode Per Kategori + Format Rp)
+ * 4. Tenggat_Tagihan  (Warna Status Lunas / Belum Bayar / Terlambat)
+ * 5. Anggaran         (Rumus Otomatis Terpakai & Sisa dari Transaksi)
+ * 6. Target_Tabungan  (Progres % Otomatis + Warna Prioritas)
+ * 7. Pengaturan_Alarm (Tabel Pengaturan Batas Harian, Alarm, & Profil)
+ *
+ * Cara Pasang / Update:
+ * 1. Buka Google Spreadsheet -> Extensions -> Apps Script
+ * 2. Hapus kode lama, tempel seluruh kode ini, lalu klik Save (Ctrl+S)
+ * 3. Klik Deploy -> Manage deployments -> ikon pensil (Edit) -> Version: New version -> Deploy
+ */
+
+var TAB_CONFIG = {
+  Dompet: {
+    tabColor: '#2563EB',
+    headerBg: '#1E3A8A',
+    headers: ['ID', 'Nama Dompet', 'Penyedia', 'Tipe', 'Saldo (Rp)', 'Limit Kredit (Rp)', 'Tema Warna', 'Catatan & Pemilik', 'Urutan', 'Diperbarui'],
+    currencyCols: [5, 6]
+  },
+  Transaksi: {
+    tabColor: '#4F46E5',
+    headerBg: '#312E81',
+    headers: ['ID', 'Tanggal', 'Waktu ISO', 'Tipe', 'Nominal (Rp)', 'Kategori', 'Dompet ID', 'Nama Dompet', 'Ke Dompet ID', 'Target ID', 'Catatan', 'Status Sync', 'Diperbarui'],
+    currencyCols: [5]
+  },
+  Tenggat_Tagihan: {
+    tabColor: '#D97706',
+    headerBg: '#78350F',
+    headers: ['ID', 'Nama Tagihan / Cicilan', 'Nominal (Rp)', 'Jatuh Tempo', 'Kategori', 'Dompet ID', 'Pengulangan', 'Status', 'Terakhir Dibayar', 'Catatan', 'Diperbarui'],
+    currencyCols: [3]
+  },
+  Anggaran: {
+    tabColor: '#7C3AED',
+    headerBg: '#4C1D95',
+    headers: ['ID', 'Bulan (YYYY-MM)', 'Kategori', 'Batas Anggaran (Rp)', 'Diperbarui', 'Terpakai (Rp)', 'Sisa (Rp)'],
+    currencyCols: [4, 6, 7]
+  },
+  Target_Tabungan: {
+    tabColor: '#0D9488',
+    headerBg: '#134E4A',
+    headers: ['ID', 'Nama Target', 'Ikon', 'Warna', 'Target (Rp)', 'Terkumpul (Rp)', 'Tenggat', 'Prioritas', 'Status', 'Catatan', 'Diperbarui', 'Progres (%)'],
+    currencyCols: [5, 6]
+  },
+  Pengaturan_Alarm: {
+    tabColor: '#475569',
+    headerBg: '#1E293B',
+    headers: ['Kunci', 'Nilai', 'Keterangan', 'Diperbarui'],
+    currencyCols: []
+  },
+  Log_Alarm: {
+    tabColor: '#64748B',
+    headerBg: '#334155',
+    headers: ['ID', 'Tanggal Pemicu', 'Batas Harian (Rp)', 'Total Belanja Hari Itu (Rp)', 'Data / Transaksi', 'Status', 'Dicatat Pada'],
+    currencyCols: [3, 4]
+  }
+};
+
+var CATEGORY_COLORS = {
+  'Makan & Minum': { bg: '#FEF3C7', fg: '#92400E' },
+  'Ngopi & Jajan': { bg: '#FFEDD5', fg: '#9A3412' },
+  'Bensin & BBM': { bg: '#DBEAFE', fg: '#1E40AF' },
+  'Rokok & Vape': { bg: '#F3E8FF', fg: '#6B21A8' },
+  'Parkir & Tol': { bg: '#E0F2FE', fg: '#075985' },
+  'Belanja Harian': { bg: '#DCFCE7', fg: '#166534' },
+  'Cicilan & Leasing': { bg: '#FEE2E2', fg: '#991B1B' },
+  'Tagihan & Utilitas': { bg: '#FCE7F3', fg: '#9D174D' },
+  'Transportasi': { bg: '#E0E7FF', fg: '#3730A3' },
+  'Hiburan': { bg: '#FAE8FF', fg: '#86198F' },
+  'Kesehatan': { bg: '#CCFBF1', fg: '#115E59' },
+  'Gaji & Bonus': { bg: '#D1FAE5', fg: '#065F46' },
+  'Usaha & Freelance': { bg: '#DCFCE7', fg: '#14532D' },
+  'Transfer Saldo': { bg: '#EFF6FF', fg: '#1D4ED8' },
+  'Lainnya': { bg: '#F1F5F9', fg: '#334155' }
+};
+
+var TYPE_COLORS = {
+  income: { bg: '#DCFCE7', fg: '#166534' },
+  expense: { bg: '#FEE2E2', fg: '#991B1B' },
+  transfer: { bg: '#DBEAFE', fg: '#1E40AF' },
+  savings: { bg: '#CCFBF1', fg: '#115E59' }
+};
+
+function doPost(e) {
+  try {
+    var payload = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : '{}');
+    var action = payload.action || 'ping';
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+    if (action === 'ping') {
+      return jsonOut({
+        ok: true,
+        version: 'v2',
+        spreadsheetName: ss.getName(),
+        spreadsheetUrl: ss.getUrl()
+      });
+    }
+
+    if (action === 'full_sync') {
+      var datasets = payload.datasets || {};
+      var tabOrder = ['Dompet', 'Transaksi', 'Tenggat_Tagihan', 'Anggaran', 'Target_Tabungan', 'Pengaturan_Alarm', 'Log_Alarm'];
+      for (var i = 0; i < tabOrder.length; i++) {
+        var name = tabOrder[i];
+        if (datasets.hasOwnProperty(name)) {
+          writeFormattedTab(ss, name, datasets[name] || []);
+        }
+      }
+      buildSummarySheet(ss);
+      return jsonOut({ ok: true, version: 'v2', syncedAt: new Date().toISOString() });
+    }
+
+    if (action === 'pull') {
+      var out = {};
+      var pullTabs = ['Transaksi', 'Dompet', 'Anggaran', 'Target_Tabungan', 'Tenggat_Tagihan', 'Pengaturan_Alarm', 'Log_Alarm'];
+      for (var p = 0; p < pullTabs.length; p++) {
+        var tName = pullTabs[p];
+        var sh = ss.getSheetByName(tName);
+        if (!sh || sh.getLastRow() <= 1) {
+          out[tName] = [];
+        } else {
+          var cfg = TAB_CONFIG[tName];
+          var colCount = cfg ? Math.min(sh.getLastColumn(), cfg.headers.length) : sh.getLastColumn();
+          out[tName] = sh.getRange(2, 1, sh.getLastRow() - 1, colCount).getValues();
+        }
+      }
+      return jsonOut({ ok: true, version: 'v2', datasets: out });
+    }
+
+    return jsonOut({ ok: false, error: 'Aksi tidak dikenal: ' + action });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
+
+function getOrCreateSheet(ss, name, tabColor) {
+  var sh = ss.getSheetByName(name);
+  if (!sh) sh = ss.insertSheet(name);
+  if (tabColor) sh.setTabColor(tabColor);
+  return sh;
+}
+
+function writeFormattedTab(ss, name, rawRows) {
+  var cfg = TAB_CONFIG[name];
+  if (!cfg) return;
+  var sh = getOrCreateSheet(ss, name, cfg.tabColor);
+  sh.clearContents();
+  sh.clearFormats();
+
+  var headers = cfg.headers;
+  var colCount = headers.length;
+  var headerRange = sh.getRange(1, 1, 1, colCount);
+  headerRange.setValues([headers])
+    .setBackground(cfg.headerBg)
+    .setFontColor('#FFFFFF')
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
+  sh.setRowHeight(1, 30);
+  sh.setFrozenRows(1);
+
+  if (rawRows.length > 0) {
+    var normalized = rawRows.map(function (r, idx) {
+      var rowNum = idx + 2;
+      var arr = [];
+      for (var c = 0; c < colCount; c++) {
+        arr.push(c < r.length ? r[c] : '');
+      }
+      if (name === 'Anggaran') {
+        arr[5] = '=SUMIFS(Transaksi!E:E, Transaksi!D:D, "expense", Transaksi!F:F, C' + rowNum + ', Transaksi!B:B, ">="&B' + rowNum + '&"-01", Transaksi!B:B, "<="&B' + rowNum + '&"-31")';
+        arr[6] = '=D' + rowNum + '-F' + rowNum;
+      } else if (name === 'Target_Tabungan') {
+        arr[11] = '=IF(E' + rowNum + '>0, F' + rowNum + '/E' + rowNum + ', 0)';
+      }
+      return arr;
+    });
+
+    var dataRange = sh.getRange(2, 1, normalized.length, colCount);
+    dataRange.setValues(normalized).setVerticalAlignment('middle');
+
+    // Zebra striping + subtle borders
+    var bgGrid = [];
+    var fgGrid = [];
+    for (var i = 0; i < normalized.length; i++) {
+      var zebra = i % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
+      var bgRow = [];
+      var fgRow = [];
+      for (var c = 0; c < colCount; c++) {
+        bgRow.push(zebra);
+        fgRow.push('#0F172A');
+      }
+
+      if (name === 'Transaksi') {
+        var txType = String(normalized[i][3] || '').toLowerCase();
+        if (TYPE_COLORS[txType]) {
+          bgRow[3] = TYPE_COLORS[txType].bg;
+          fgRow[3] = TYPE_COLORS[txType].fg;
+        }
+        var cat = String(normalized[i][5] || '');
+        if (CATEGORY_COLORS[cat]) {
+          bgRow[5] = CATEGORY_COLORS[cat].bg;
+          fgRow[5] = CATEGORY_COLORS[cat].fg;
+        }
+      } else if (name === 'Tenggat_Tagihan') {
+        var st = String(normalized[i][7] || '').toLowerCase();
+        if (st === 'paid') {
+          bgRow[7] = '#DCFCE7'; fgRow[7] = '#166534';
+        } else {
+          bgRow[7] = '#FEF3C7'; fgRow[7] = '#92400E';
+        }
+      } else if (name === 'Target_Tabungan') {
+        var prio = String(normalized[i][7] || '').toLowerCase();
+        if (prio === 'tinggi') { bgRow[7] = '#FEE2E2'; fgRow[7] = '#991B1B'; }
+        else if (prio === 'sedang') { bgRow[7] = '#FEF3C7'; fgRow[7] = '#92400E'; }
+        else { bgRow[7] = '#DCFCE7'; fgRow[7] = '#166534'; }
+      } else if (name === 'Dompet') {
+        var noteStr = String(normalized[i][7] || '').toLowerCase();
+        if (noteStr.indexOf('salsa') !== -1) { bgRow[1] = '#F3E8FF'; fgRow[1] = '#6B21A8'; }
+        else if (noteStr.indexOf('taka') !== -1) { bgRow[1] = '#DBEAFE'; fgRow[1] = '#1E40AF'; }
+      }
+
+      bgGrid.push(bgRow);
+      fgGrid.push(fgRow);
+    }
+
+    dataRange.setBackgrounds(bgGrid).setFontColors(fgGrid);
+    dataRange.setBorder(true, true, true, true, true, true, '#E2E8F0', SpreadsheetApp.BorderStyle.SOLID);
+
+    for (var k = 0; k < cfg.currencyCols.length; k++) {
+      sh.getRange(2, cfg.currencyCols[k], normalized.length, 1).setNumberFormat('"Rp "#,##0');
+    }
+    if (name === 'Target_Tabungan') {
+      sh.getRange(2, 12, normalized.length, 1).setNumberFormat('0.0%');
+    }
+  }
+
+  for (var col = 1; col <= colCount; col++) {
+    sh.autoResizeColumn(col);
+  }
+}
+
+function buildSummarySheet(ss) {
+  var sh = getOrCreateSheet(ss, 'Ringkasan', '#10B981');
+  ss.setActiveSheet(sh);
+  ss.moveActiveSheet(1);
+  sh.clearContents();
+  sh.clearFormats();
+
+  // Remove old charts before rebuilding
+  var charts = sh.getCharts();
+  for (var c = 0; c < charts.length; c++) {
+    sh.removeChart(charts[c]);
+  }
+
+  sh.getRange('A1:D1').merge()
+    .setValue('RUMY WALLET - RINGKASAN KEUANGAN OTOMATIS')
+    .setBackground('#064E3B')
+    .setFontColor('#FFFFFF')
+    .setFontWeight('bold')
+    .setFontSize(13)
+    .setVerticalAlignment('middle');
+  sh.setRowHeight(1, 36);
+
+  var kpiRows = [
+    ['Indikator Utama', 'Nilai (Rp)', 'Sumber Rumus'],
+    ['Total Saldo Semua Dompet', '=SUM(Dompet!E2:E)', 'Tab Dompet'],
+    ['Total Pemasukan Tercatat', '=SUMIF(Transaksi!D2:D, "income", Transaksi!E2:E)', 'Tab Transaksi'],
+    ['Total Pengeluaran Tercatat', '=SUMIF(Transaksi!D2:D, "expense", Transaksi!E2:E)', 'Tab Transaksi'],
+    ['Selisih Arus Kas (Masuk - Keluar)', '=B4-B5', 'Otomatis'],
+    ['Total Tagihan Belum Lunas', '=SUMIF(Tenggat_Tagihan!H2:H, "unpaid", Tenggat_Tagihan!C2:C)', 'Tab Tenggat_Tagihan'],
+    ['Total Target Tabungan Terkumpul', '=SUM(Target_Tabungan!F2:F)', 'Tab Target_Tabungan']
+  ];
+
+  sh.getRange(3, 1, kpiRows.length, 3).setValues(kpiRows);
+  sh.getRange('A3:C3').setBackground('#1E293B').setFontColor('#FFFFFF').setFontWeight('bold');
+  sh.getRange('B4:B9').setNumberFormat('"Rp "#,##0').setFontWeight('bold');
+  sh.getRange('A4:C9').setBorder(true, true, true, true, true, true, '#CBD5E1', SpreadsheetApp.BorderStyle.SOLID);
+
+  // Rekap Pengeluaran per Kategori
+  var cats = [
+    'Makan & Minum', 'Ngopi & Jajan', 'Bensin & BBM', 'Rokok & Vape',
+    'Belanja Harian', 'Cicilan & Leasing', 'Tagihan & Utilitas',
+    'Parkir & Tol', 'Transportasi', 'Hiburan', 'Kesehatan', 'Lainnya'
+  ];
+  var catTable = [['Kategori Pengeluaran', 'Total (Rp)', 'Jumlah Transaksi']];
+  for (var i = 0; i < cats.length; i++) {
+    var catName = cats[i];
+    var rIdx = 12 + i;
+    catTable.push([
+      catName,
+      '=SUMIFS(Transaksi!E:E, Transaksi!D:D, "expense", Transaksi!F:F, A' + rIdx + ')',
+      '=COUNTIFS(Transaksi!D:D, "expense", Transaksi!F:F, A' + rIdx + ')'
+    ]);
+  }
+
+  sh.getRange(11, 1, catTable.length, 3).setValues(catTable);
+  sh.getRange('A11:C11').setBackground('#312E81').setFontColor('#FFFFFF').setFontWeight('bold');
+  sh.getRange(12, 2, cats.length, 1).setNumberFormat('"Rp "#,##0');
+  sh.getRange(12, 1, cats.length, 3).setBorder(true, true, true, true, true, true, '#E2E8F0', SpreadsheetApp.BorderStyle.SOLID);
+
+  for (var j = 0; j < cats.length; j++) {
+    var cStyle = CATEGORY_COLORS[cats[j]];
+    if (cStyle) {
+      sh.getRange(12 + j, 1).setBackground(cStyle.bg).setFontColor(cStyle.fg).setFontWeight('bold');
+    }
+  }
+
+  var chart = sh.newChart()
+    .setChartType(Charts.ChartType.PIE)
+    .addRange(sh.getRange(11, 1, cats.length + 1, 2))
+    .setPosition(3, 5, 0, 0)
+    .setOption('title', 'Porsi Pengeluaran per Kategori')
+    .setOption('pieHole', 0.45)
+    .setOption('width', 460)
+    .setOption('height', 320)
+    .build();
+  sh.insertChart(chart);
+
+  sh.autoResizeColumn(1);
+  sh.autoResizeColumn(2);
+  sh.autoResizeColumn(3);
+}
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+`;

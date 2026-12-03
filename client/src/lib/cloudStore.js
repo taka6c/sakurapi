@@ -7,6 +7,7 @@ import {
   shiftMonth
 } from './formatters.js';
 import { analyzeTransactionsAudit, suggestTransferTarget } from './smartAudit.js';
+import { RUMY_APPS_SCRIPT_V2 } from './appsScriptV2.js';
 
 const STORAGE_KEY = 'sakurapi_cloud_db_v1';
 const DEFAULT_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbztVpi8Nkuno8XxYD69qizp3hEInTxvMbLe_l7G8rBGYnS6cxANu2fyEueFgYXVEQa7kg/exec';
@@ -336,6 +337,33 @@ function buildDatasets(state) {
       g.note || '',
       g.updated_at
     ]),
+    Tenggat_Tagihan: (state.bills || []).map((bill) => [
+      bill.id,
+      bill.name || '',
+      Number(bill.amount || 0),
+      bill.due_date || '',
+      bill.category || 'Cicilan & Leasing',
+      bill.account_id || '',
+      bill.recurring || 'monthly',
+      bill.status || 'unpaid',
+      bill.last_paid_date || '',
+      bill.note || '',
+      bill.updated_at || bill.created_at || nowIso()
+    ]),
+    Pengaturan_Alarm: [
+      ['profile_name', state.settings?.profile_name || 'Taka & Salsa', 'Nama Profil', nowIso()],
+      ['profile_initials', state.settings?.profile_initials || 'TS', 'Inisial Profil', nowIso()],
+      ['wallet_owners', JSON.stringify(state.settings?.wallet_owners || [...DEFAULT_WALLET_OWNERS]), 'Daftar Pemilik Dompet', nowIso()],
+      ['owner_phones', JSON.stringify(state.settings?.owner_phones || { ...DEFAULT_OWNER_PHONES }), 'Nomor HP Pasangan', nowIso()],
+      ['daily_budget_limit', String(Number(state.settings?.daily_budget_limit || 0)), 'Batas Belanja Harian (Rp)', nowIso()],
+      ['daily_alarm_enabled', String(Boolean(state.settings?.daily_alarm_enabled)), 'Alarm Harian Aktif', nowIso()],
+      ['daily_alarm_warning_80', String(Boolean(state.settings?.daily_alarm_warning_80)), 'Peringatan 80% Aktif', nowIso()],
+      ['daily_alarm_sound', state.settings?.daily_alarm_sound || 'chime', 'Nada Alarm', nowIso()],
+      ['daily_alarm_volume', String(Number(state.settings?.daily_alarm_volume ?? 0.8)), 'Volume Alarm', nowIso()],
+      ['daily_alarm_muted_date', state.settings?.daily_alarm_muted_date || '', 'Tanggal Alarm Dimatikan', nowIso()],
+      ['custom_expense_categories', JSON.stringify(Array.isArray(state.settings?.custom_expense_categories) ? state.settings.custom_expense_categories : []), 'Kategori Pengeluaran Custom', nowIso()],
+      ['custom_income_categories', JSON.stringify(Array.isArray(state.settings?.custom_income_categories) ? state.settings.custom_income_categories : []), 'Kategori Pemasukan Custom', nowIso()]
+    ],
     Log_Alarm: [
       [
         '__RUMY_SETTINGS__',
@@ -1781,7 +1809,7 @@ export const cloudApi = {
 
   async getAppsScript() {
     return {
-      script: '// Sudah terpasang dan aktif di Google Spreadsheet Anda.'
+      script: RUMY_APPS_SCRIPT_V2
     };
   },
 
@@ -1865,9 +1893,19 @@ export const cloudApi = {
     const goalRows = Array.isArray(datasets.Target_Tabungan) ? datasets.Target_Tabungan : [];
     const budgetRows = Array.isArray(datasets.Anggaran) ? datasets.Anggaran : [];
     const txRows = Array.isArray(datasets.Transaksi) ? datasets.Transaksi : [];
+    const billRows = Array.isArray(datasets.Tenggat_Tagihan) ? datasets.Tenggat_Tagihan : [];
+    const settingRows = Array.isArray(datasets.Pengaturan_Alarm) ? datasets.Pengaturan_Alarm : [];
     const alarmRows = Array.isArray(datasets.Log_Alarm) ? datasets.Log_Alarm : [];
 
-    if (dompetRows.length > 0 || txRows.length > 0 || goalRows.length > 0 || budgetRows.length > 0 || alarmRows.length > 0) {
+    if (
+      dompetRows.length > 0 ||
+      txRows.length > 0 ||
+      goalRows.length > 0 ||
+      budgetRows.length > 0 ||
+      billRows.length > 0 ||
+      settingRows.length > 0 ||
+      alarmRows.length > 0
+    ) {
       const defaultOwner = state.settings?.wallet_owners?.[0] || 'Taka';
       state.accounts = dompetRows
         .filter((r) => r[0] && r[1])
@@ -1893,7 +1931,9 @@ export const cloudApi = {
           };
         });
 
-      const cloudHasSettingsRow = alarmRows.some((r) => String(r[0] || '') === '__RUMY_SETTINGS__');
+      const cloudHasSettingsRow =
+        settingRows.length > 0 ||
+        alarmRows.some((r) => String(r[0] || '') === '__RUMY_SETTINGS__');
 
       if (goalRows.length > 0 || cloudHasSettingsRow) {
         state.goals = goalRows
@@ -1959,30 +1999,85 @@ export const cloudApi = {
       const parsedAlarms = [];
       let hasSettingsSnapshot = false;
 
+      // Prefer dedicated v2 Pengaturan_Alarm tab when available
+      if (settingRows.length > 0) {
+        const remoteMap = {};
+        for (const sr of settingRows) {
+          const k = String(sr[0] || '').trim();
+          const v = sr[1];
+          if (!k) continue;
+          if (k === 'daily_budget_limit' || k === 'daily_alarm_volume') {
+            remoteMap[k] = Number(v) || 0;
+          } else if (k === 'daily_alarm_enabled' || k === 'daily_alarm_warning_80') {
+            remoteMap[k] = String(v).toLowerCase() === 'true';
+          } else if (k === 'wallet_owners' || k === 'owner_phones' || k === 'custom_expense_categories' || k === 'custom_income_categories') {
+            try {
+              remoteMap[k] = JSON.parse(String(v));
+            } catch {
+              // ignore
+            }
+          } else {
+            remoteMap[k] = String(v ?? '');
+          }
+        }
+        state.settings = {
+          ...state.settings,
+          ...remoteMap,
+          sheets_webhook_url: state.settings.sheets_webhook_url || DEFAULT_WEBHOOK_URL,
+          sheets_mode: state.settings.sheets_mode || 'apps_script'
+        };
+        hasSettingsSnapshot = true;
+      }
+
+      // Prefer dedicated v2 Tenggat_Tagihan tab when available
+      if (billRows.length > 0) {
+        for (const br of billRows) {
+          if (!br[0] || !br[1]) continue;
+          parsedBills.push({
+            id: String(br[0]),
+            name: String(br[1]),
+            amount: Math.max(1, Number(br[2]) || 1),
+            due_date: String(br[3] || '').slice(0, 10),
+            category: String(br[4] || 'Cicilan & Leasing'),
+            account_id: String(br[5] || ''),
+            recurring: br[6] === 'once' ? 'once' : 'monthly',
+            status: br[7] === 'paid' ? 'paid' : 'unpaid',
+            last_paid_date: String(br[8] || '').slice(0, 10),
+            note: String(br[9] || ''),
+            created_at: now,
+            updated_at: String(br[10] || now)
+          });
+        }
+      }
+
       for (const r of alarmRows) {
         const rowId = String(r[0] || '');
         if (!rowId) continue;
         if (rowId === '__RUMY_SETTINGS__') {
-          try {
-            const remoteSettings = JSON.parse(String(r[4] || '{}'));
-            state.settings = {
-              ...state.settings,
-              ...remoteSettings,
-              sheets_webhook_url: state.settings.sheets_webhook_url || DEFAULT_WEBHOOK_URL,
-              sheets_mode: state.settings.sheets_mode || 'apps_script'
-            };
-            hasSettingsSnapshot = true;
-          } catch {
-            // ignore malformed settings json
+          if (!hasSettingsSnapshot) {
+            try {
+              const remoteSettings = JSON.parse(String(r[4] || '{}'));
+              state.settings = {
+                ...state.settings,
+                ...remoteSettings,
+                sheets_webhook_url: state.settings.sheets_webhook_url || DEFAULT_WEBHOOK_URL,
+                sheets_mode: state.settings.sheets_mode || 'apps_script'
+              };
+              hasSettingsSnapshot = true;
+            } catch {
+              // ignore malformed settings json
+            }
           }
         } else if (rowId.startsWith('__RUMY_BILL__:')) {
-          try {
-            const billObj = JSON.parse(String(r[4] || '{}'));
-            if (billObj && billObj.id && billObj.name) {
-              parsedBills.push(billObj);
+          if (billRows.length === 0) {
+            try {
+              const billObj = JSON.parse(String(r[4] || '{}'));
+              if (billObj && billObj.id && billObj.name) {
+                parsedBills.push(billObj);
+              }
+            } catch {
+              // ignore malformed bill json
             }
-          } catch {
-            // ignore malformed bill json
           }
         } else {
           parsedAlarms.push({
