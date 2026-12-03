@@ -384,10 +384,10 @@ export default function App() {
     try {
       const res = await api.syncTwoWay();
       await refreshAll(month);
-      if (res.mode === 'pull') {
-        notify(`Data terbaru dari Google Sheets dimuat (${res.imported?.Transaksi || 0} transaksi, ${res.imported?.Dompet || 0} dompet).`, 'success');
+      if (res.mode === 'pull' && !res.pushedBackfill) {
+        notify(`Sinkron selesai: ${res.imported?.Dompet || 0} dompet, ${res.imported?.Transaksi || 0} transaksi, ${res.imported?.Tagihan || 0} tagihan, ${res.imported?.Target_Tabungan || 0} target.`, 'success');
       } else {
-        notify(`Sinkronisasi Google Sheets selesai (${res.counts?.Transaksi || 0} transaksi).`, 'success');
+        notify(`Data dari perangkat ini berhasil dikirim ke Google Sheets (${res.counts?.Transaksi ?? res.imported?.Transaksi ?? 0} transaksi, ${res.imported?.Tagihan ?? billsData?.bills?.length ?? 0} tagihan).`, 'success');
       }
     } catch (err) {
       await refreshAll(month);

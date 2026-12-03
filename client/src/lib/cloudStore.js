@@ -1893,35 +1893,45 @@ export const cloudApi = {
           };
         });
 
-      state.goals = goalRows
-        .filter((r) => r[0] && r[1])
-        .map((r) => ({
-          id: String(r[0]),
-          name: String(r[1]),
-          icon: String(r[2] || 'shield'),
-          color: String(r[3] || 'sage'),
-          target_amount: Math.max(1, Number(r[4]) || 1),
-          saved_amount: Math.max(0, Number(r[5]) || 0),
-          deadline: String(r[6] || '').slice(0, 10),
-          priority: ['tinggi', 'sedang', 'rendah'].includes(r[7]) ? r[7] : 'sedang',
-          status: ['active', 'completed', 'archived'].includes(r[8]) ? r[8] : 'active',
-          note: String(r[9] || ''),
-          is_demo: 0,
-          created_at: now,
-          updated_at: String(r[10] || now)
-        }));
+      const cloudHasSettingsRow = alarmRows.some((r) => String(r[0] || '') === '__RUMY_SETTINGS__');
 
-      state.budgets = budgetRows
-        .filter((r) => r[0] && r[1] && r[2])
-        .map((r) => ({
-          id: String(r[0]),
-          month: String(r[1]).slice(0, 7),
-          category: String(r[2]),
-          amount_limit: Math.max(1, Number(r[3]) || 1),
-          is_demo: 0,
-          created_at: now,
-          updated_at: String(r[4] || now)
-        }));
+      if (goalRows.length > 0 || cloudHasSettingsRow) {
+        state.goals = goalRows
+          .filter((r) => r[0] && r[1])
+          .map((r) => ({
+            id: String(r[0]),
+            name: String(r[1]),
+            icon: String(r[2] || 'shield'),
+            color: String(r[3] || 'sage'),
+            target_amount: Math.max(1, Number(r[4]) || 1),
+            saved_amount: Math.max(0, Number(r[5]) || 0),
+            deadline: String(r[6] || '').slice(0, 10),
+            priority: ['tinggi', 'sedang', 'rendah'].includes(r[7]) ? r[7] : 'sedang',
+            status: ['active', 'completed', 'archived'].includes(r[8]) ? r[8] : 'active',
+            note: String(r[9] || ''),
+            is_demo: 0,
+            created_at: now,
+            updated_at: String(r[10] || now)
+          }));
+      } else if ((state.goals || []).length > 0) {
+        state.dirtyLocal = true;
+      }
+
+      if (budgetRows.length > 0 || cloudHasSettingsRow) {
+        state.budgets = budgetRows
+          .filter((r) => r[0] && r[1] && r[2])
+          .map((r) => ({
+            id: String(r[0]),
+            month: String(r[1]).slice(0, 7),
+            category: String(r[2]),
+            amount_limit: Math.max(1, Number(r[3]) || 1),
+            is_demo: 0,
+            created_at: now,
+            updated_at: String(r[4] || now)
+          }));
+      } else if ((state.budgets || []).length > 0) {
+        state.dirtyLocal = true;
+      }
 
       state.transactions = txRows
         .filter((r) => r[0] && r[6])
@@ -1989,19 +1999,30 @@ export const cloudApi = {
 
       if (hasSettingsSnapshot || parsedBills.length > 0) {
         state.bills = parsedBills;
+      } else if ((state.bills || []).length > 0 || Number(state.settings?.daily_budget_limit || 150000) !== 150000) {
+        // Cloud does not have bills/settings snapshot yet, but this device (e.g. phone) has local bills/settings -> push them up!
+        state.dirtyLocal = true;
       }
       state.alarms = parsedAlarms;
     }
 
     const syncedAt = nowIso();
-    state.dirtyLocal = false;
+    const needsBackfillPush = Boolean(state.dirtyLocal);
+    if (!needsBackfillPush) {
+      state.dirtyLocal = false;
+    }
     state.settings.sheets_last_sync = syncedAt;
     state.settings.sheets_last_error = '';
     saveState(state);
 
+    if (needsBackfillPush) {
+      await cloudApi.syncSheets();
+    }
+
     return {
       ok: true,
       syncedAt,
+      pushedBackfill: needsBackfillPush,
       imported: {
         Dompet: state.accounts.length,
         Target_Tabungan: state.goals.length,
