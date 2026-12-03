@@ -6,6 +6,10 @@ import {
   nowIso,
   withTransaction
 } from './db.js';
+import {
+  normalizeJakartaDate,
+  normalizeJakartaMonth
+} from '../../client/src/lib/formatters.js';
 
 const TAB_HEADERS = {
   Transaksi: [
@@ -426,7 +430,7 @@ export async function pullFromSheets() {
       upsertGoal.run(
         String(r[0]), String(r[1]), String(r[2] || 'shield'), String(r[3] || 'sage'),
         Math.max(1, Number(r[4]) || 1), Math.max(0, Number(r[5]) || 0),
-        String(r[6] || ''), priority, status, String(r[9] || ''), now, String(r[10] || now)
+        r[6] ? normalizeJakartaDate(r[6], '') : '', priority, status, String(r[9] || ''), now, String(r[10] || now)
       );
       imported.Target_Tabungan += 1;
     }
@@ -441,7 +445,7 @@ export async function pullFromSheets() {
     for (const r of budgetRows) {
       if (!r[0] || !r[1] || !r[2]) continue;
       upsertBudget.run(
-        String(r[0]), String(r[1]).slice(0, 7), String(r[2]),
+        String(r[0]), normalizeJakartaMonth(r[1], ''), String(r[2]),
         Math.max(1, Number(r[3]) || 1), now, String(r[4] || now)
       );
       imported.Anggaran += 1;
@@ -461,8 +465,8 @@ export async function pullFromSheets() {
     for (const r of txRows) {
       if (!r[0] || !r[6]) continue;
       const txType = ['expense', 'income', 'transfer', 'savings'].includes(r[3]) ? r[3] : 'expense';
-      const occurredDate = String(r[1] || now.slice(0, 10)).slice(0, 10);
-      const occurredAt = String(r[2] || `${occurredDate}T12:00:00.000Z`);
+      const occurredDate = normalizeJakartaDate(r[1], normalizeJakartaDate(now, ''));
+      const occurredAt = String(r[2] || `${occurredDate}T12:00:00+07:00`);
       upsertTx.run(
         String(r[0]), txType, Math.max(1, Number(r[4]) || 1), String(r[5] || 'Lainnya'),
         String(r[6]), r[8] ? String(r[8]) : null, r[9] ? String(r[9]) : null,

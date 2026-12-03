@@ -1,9 +1,12 @@
 import {
   DEFAULT_OWNER_PHONES,
   DEFAULT_WALLET_OWNERS,
+  buildJakartaIso,
   detectOwnerByPhoneInText,
   getTodayDate,
   getCurrentMonth,
+  normalizeJakartaDate,
+  normalizeJakartaMonth,
   shiftMonth
 } from './formatters.js';
 import { analyzeTransactionsAudit, suggestTransferTarget } from './smartAudit.js';
@@ -118,11 +121,39 @@ function loadState() {
           owner: String(a.owner || '').trim() || defaultOwner
         }))
       : [];
+    const normalizedTransactions = Array.isArray(parsed.transactions)
+      ? parsed.transactions.map((tx) => ({
+          ...tx,
+          occurred_date: normalizeJakartaDate(tx?.occurred_date || tx?.occurred_at, getTodayDate())
+        }))
+      : [];
+    const normalizedBudgets = Array.isArray(parsed.budgets)
+      ? parsed.budgets.map((b) => ({
+          ...b,
+          month: normalizeJakartaMonth(b?.month, getCurrentMonth())
+        }))
+      : [];
+    const normalizedGoals = Array.isArray(parsed.goals)
+      ? parsed.goals.map((g) => ({
+          ...g,
+          deadline: g?.deadline ? normalizeJakartaDate(g.deadline, '') : ''
+        }))
+      : [];
+    const normalizedBills = Array.isArray(parsed.bills)
+      ? parsed.bills.map((bill) => ({
+          ...bill,
+          due_date: normalizeJakartaDate(bill?.due_date, ''),
+          last_paid_date: bill?.last_paid_date ? normalizeJakartaDate(bill.last_paid_date, '') : ''
+        }))
+      : [];
     return {
       ...def,
       ...parsed,
       accounts: normalizedAccounts,
-      bills: Array.isArray(parsed.bills) ? parsed.bills : [],
+      transactions: normalizedTransactions,
+      budgets: normalizedBudgets,
+      goals: normalizedGoals,
+      bills: normalizedBills,
       settings: {
         ...def.settings,
         ...(parsed.settings || {}),
@@ -411,8 +442,10 @@ function buildDatasets(state) {
 
 let autoSyncRunning = false;
 let autoSyncQueued = false;
+let lastLocalMutationAt = 0;
 
 function triggerCloudAutoSync() {
+  lastLocalMutationAt = Date.now();
   const state = loadState();
   state.dirtyLocal = true;
   state.localWriteVersion = (Number(state.localWriteVersion) || 0) + 1;
@@ -869,9 +902,14 @@ export const cloudApi = {
   async getTransactions(params = {}) {
     await ensureHydratedFromSheets();
     const state = loadState();
-    let rows = [...state.transactions].sort((a, b) =>
-      `${b.occurred_date}${b.occurred_at}`.localeCompare(`${a.occurred_date}${a.occurred_at}`)
-    );
+    let rows = [...state.transactions].sort((a, b) => {
+      const dateCmp = String(b.occurred_date || '').localeCompare(String(a.occurred_date || ''));
+      if (dateCmp !== 0) return dateCmp;
+      const tA = Date.parse(a.occurred_at || '') || 0;
+      const tB = Date.parse(b.occurred_at || '') || 0;
+      if (tA !== tB) return tB - tA;
+      return String(b.occurred_at || '').localeCompare(String(a.occurred_at || ''));
+    });
     if (params.month) {
       rows = rows.filter((t) => (t.occurred_date || '').slice(0, 7) === params.month);
     }
@@ -896,7 +934,7 @@ export const cloudApi = {
     }
     const now = nowIso();
     const today = getTodayDate();
-    const occurredDate = body.occurred_date || today;
+    const occurredDate = normalizeJakartaDate(body.occurred_date, today);
     const beforeDaily = computeDailyBudgetStatus(state, today);
 
     const tx = {
@@ -908,7 +946,7 @@ export const cloudApi = {
       to_account_id: body.type === 'transfer' ? body.to_account_id : null,
       goal_id: body.type === 'savings' ? body.goal_id : null,
       note: String(body.note || '').trim(),
-      occurred_at: `${occurredDate}T${now.slice(11)}`,
+      occurred_at: buildJakartaIso(occurredDate),
       occurred_date: occurredDate,
       sync_status: 'pending',
       is_demo: 0,
@@ -970,7 +1008,7 @@ export const cloudApi = {
       const amt = Number(item.amount) || 0;
       if (amt <= 0 || !item.account_id) continue;
 
-      const occurredDate = item.occurred_date || today;
+      const occurredDate = normalizeJakartaDate(item.occurred_date, today);
       const candidateSig = buildTxSignature({ ...item, occurred_date: occurredDate });
       if (existingSigSet.has(candidateSig) || cleanedSigSet.has(candidateSig)) {
         skippedCount += 1;
@@ -995,7 +1033,7 @@ export const cloudApi = {
         to_account_id: finalType === 'transfer' ? item.to_account_id : null,
         goal_id: null,
         note: String(item.note || '').trim(),
-        occurred_at: `${occurredDate}T12:00:00.000Z`,
+        occurred_at: `${occurredDate}T12:00:00+07:00`,
         occurred_date: occurredDate,
         sync_status: 'pending',
         is_demo: 0,
@@ -1029,7 +1067,9 @@ export const cloudApi = {
 
     const now = nowIso();
     const today = getTodayDate();
-    const occurredDate = body.occurred_date || existing.occurred_date;
+    const existingDate = normalizeJakartaDate(existing.occurred_date, today);
+    const occurredDate = normalizeJakartaDate(body.occurred_date, existingDate);
+    const dateChanged = occurredDate !== existingDate;
     const updated = {
       ...existing,
       type: body.type || existing.type,
@@ -1039,7 +1079,7 @@ export const cloudApi = {
       to_account_id: body.type === 'transfer' ? body.to_account_id : null,
       note: body.note !== undefined ? body.note : existing.note,
       occurred_date: occurredDate,
-      occurred_at: `${occurredDate}T${now.slice(11)}`,
+      occurred_at: dateChanged || !existing.occurred_at ? buildJakartaIso(occurredDate) : existing.occurred_at,
       sync_status: 'pending',
       updated_at: now
     };
@@ -1174,13 +1214,14 @@ export const cloudApi = {
   async getBudgets(month = getCurrentMonth()) {
     await ensureHydratedFromSheets();
     const state = loadState();
+    const targetMonth = normalizeJakartaMonth(month, getCurrentMonth());
     const monthBudgets = state.budgets
-      .filter((b) => b.month === month)
+      .filter((b) => normalizeJakartaMonth(b.month, '') === targetMonth)
       .sort((a, b) => Number(b.amount_limit) - Number(a.amount_limit));
 
     const spendMap = new Map();
     for (const tx of state.transactions) {
-      if (tx.type === 'expense' && (tx.occurred_date || '').slice(0, 7) === month) {
+      if (tx.type === 'expense' && normalizeJakartaDate(tx.occurred_date || tx.occurred_at, '').slice(0, 7) === targetMonth) {
         spendMap.set(tx.category, (spendMap.get(tx.category) || 0) + Number(tx.amount || 0));
       }
     }
@@ -1224,11 +1265,17 @@ export const cloudApi = {
   async saveBudget(body) {
     const state = loadState();
     const now = nowIso();
-    const idx = state.budgets.findIndex((b) => b.month === body.month && b.category === body.category);
+    const cleanMonth = normalizeJakartaMonth(body.month, getCurrentMonth());
+    const cleanCategory = String(body.category || '').trim();
+    const idx = state.budgets.findIndex(
+      (b) => normalizeJakartaMonth(b.month, '') === cleanMonth && b.category === cleanCategory
+    );
     let saved;
     if (idx >= 0) {
       state.budgets[idx] = {
         ...state.budgets[idx],
+        month: cleanMonth,
+        category: cleanCategory,
         amount_limit: Number(body.amount_limit),
         is_demo: 0,
         updated_at: now
@@ -1237,8 +1284,8 @@ export const cloudApi = {
     } else {
       saved = {
         id: newId(),
-        month: body.month,
-        category: body.category,
+        month: cleanMonth,
+        category: cleanCategory,
         amount_limit: Number(body.amount_limit),
         is_demo: 0,
         created_at: now,
@@ -1312,7 +1359,7 @@ export const cloudApi = {
       color: body.color || 'sage',
       target_amount: target,
       saved_amount: saved,
-      deadline: body.deadline || '',
+      deadline: body.deadline ? normalizeJakartaDate(body.deadline, '') : '',
       priority: body.priority || 'sedang',
       status: saved >= target ? 'completed' : 'active',
       note: body.note || '',
@@ -1337,9 +1384,13 @@ export const cloudApi = {
     if (nextStatus !== 'archived') {
       nextStatus = nextSaved >= nextTarget ? 'completed' : 'active';
     }
+    const nextDeadline = body.deadline !== undefined
+      ? (body.deadline ? normalizeJakartaDate(body.deadline, '') : '')
+      : (cur.deadline ? normalizeJakartaDate(cur.deadline, '') : '');
     state.goals[idx] = {
       ...cur,
       ...body,
+      deadline: nextDeadline,
       target_amount: nextTarget,
       saved_amount: nextSaved,
       status: nextStatus,
@@ -1355,7 +1406,7 @@ export const cloudApi = {
     const goal = state.goals.find((g) => g.id === id);
     if (!goal) throw new Error('Target tidak ditemukan.');
     const now = nowIso();
-    const occurredDate = body.occurred_date || getTodayDate();
+    const occurredDate = normalizeJakartaDate(body.occurred_date, getTodayDate());
     const tx = {
       id: newId(),
       type: 'savings',
@@ -1365,7 +1416,7 @@ export const cloudApi = {
       to_account_id: null,
       goal_id: goal.id,
       note: body.note || `Setoran ke ${goal.name}`,
-      occurred_at: `${occurredDate}T${now.slice(11)}`,
+      occurred_at: buildJakartaIso(occurredDate),
       occurred_date: occurredDate,
       sync_status: 'pending',
       is_demo: 0,
@@ -1432,7 +1483,7 @@ export const cloudApi = {
       id: newId(),
       name: String(body.name || '').trim(),
       amount: Math.max(1, Number(body.amount) || 1),
-      due_date: body.due_date || getTodayDate(),
+      due_date: normalizeJakartaDate(body.due_date, getTodayDate()),
       category: body.category || 'Cicilan & Leasing',
       account_id: body.account_id || state.accounts[0]?.id || '',
       recurring: body.recurring || 'monthly', // 'monthly' | 'once'
@@ -1466,7 +1517,7 @@ export const cloudApi = {
       to_account_id: null,
       goal_id: null,
       note: `Bayar ${bill.name}`,
-      occurred_at: `${today}T${now.slice(11)}`,
+      occurred_at: buildJakartaIso(today),
       occurred_date: today,
       sync_status: 'pending',
       is_demo: 0,
@@ -1845,6 +1896,7 @@ export const cloudApi = {
       }
       latestState.settings.sheets_last_sync = syncedAt;
       latestState.settings.sheets_last_error = '';
+      lastPullAt = Date.now();
       saveState(latestState);
       return {
         ok: true,
@@ -1867,27 +1919,43 @@ export const cloudApi = {
   },
 
   async pullSheets({ force = true } = {}) {
-    if (autoSyncRunning) {
+    if (autoSyncRunning || autoSyncQueued) {
       return { ok: true, skipped: true };
     }
     const nowMs = Date.now();
-    if (!force && nowMs - lastPullAt < 12000) {
+    if (!force && (nowMs - lastPullAt < 12000 || nowMs - lastLocalMutationAt < 15000)) {
       return { ok: true, skipped: true };
     }
-    const state = loadState();
-    if (state.settings.sheets_mode !== 'apps_script' || !state.settings.sheets_webhook_url) {
+    const stateBefore = loadState();
+    if (stateBefore.settings.sheets_mode !== 'apps_script' || !stateBefore.settings.sheets_webhook_url) {
       return { ok: true, skipped: true };
     }
-    const hasPending = hasUnsyncedLocalChanges(state);
+    const writeVersionAtStart = Number(stateBefore.localWriteVersion) || 0;
+    const hasPending = hasUnsyncedLocalChanges(stateBefore);
     if (!force && hasPending) {
       await cloudApi.syncSheets();
       return { ok: true, pushed: true };
     }
 
-    const res = await callAppsScriptDirect(state.settings.sheets_webhook_url, { action: 'pull' });
+    const res = await callAppsScriptDirect(stateBefore.settings.sheets_webhook_url, { action: 'pull' });
+
+    // Re-read local state after async fetch so writes made while pulling are never overwritten
+    const state = loadState();
+    const writeVersionAfter = Number(state.localWriteVersion) || 0;
+    if (
+      autoSyncRunning ||
+      autoSyncQueued ||
+      writeVersionAfter !== writeVersionAtStart ||
+      (!force && hasUnsyncedLocalChanges(state))
+    ) {
+      return { ok: true, skipped: true, reason: 'concurrent_local_write' };
+    }
+
     lastPullAt = Date.now();
     const datasets = res.datasets || {};
     const now = nowIso();
+    const today = getTodayDate();
+    const fallbackMonth = getCurrentMonth();
 
     const dompetRows = Array.isArray(datasets.Dompet) ? datasets.Dompet : [];
     const goalRows = Array.isArray(datasets.Target_Tabungan) ? datasets.Target_Tabungan : [];
@@ -1896,6 +1964,7 @@ export const cloudApi = {
     const billRows = Array.isArray(datasets.Tenggat_Tagihan) ? datasets.Tenggat_Tagihan : [];
     const settingRows = Array.isArray(datasets.Pengaturan_Alarm) ? datasets.Pengaturan_Alarm : [];
     const alarmRows = Array.isArray(datasets.Log_Alarm) ? datasets.Log_Alarm : [];
+    const isV2Remote = res.version === 'v2' || settingRows.length > 0;
 
     if (
       dompetRows.length > 0 ||
@@ -1935,7 +2004,7 @@ export const cloudApi = {
         settingRows.length > 0 ||
         alarmRows.some((r) => String(r[0] || '') === '__RUMY_SETTINGS__');
 
-      if (goalRows.length > 0 || cloudHasSettingsRow) {
+      if (goalRows.length > 0 || (isV2Remote && cloudHasSettingsRow)) {
         state.goals = goalRows
           .filter((r) => r[0] && r[1])
           .map((r) => ({
@@ -1945,7 +2014,7 @@ export const cloudApi = {
             color: String(r[3] || 'sage'),
             target_amount: Math.max(1, Number(r[4]) || 1),
             saved_amount: Math.max(0, Number(r[5]) || 0),
-            deadline: String(r[6] || '').slice(0, 10),
+            deadline: r[6] ? normalizeJakartaDate(r[6], '') : '',
             priority: ['tinggi', 'sedang', 'rendah'].includes(r[7]) ? r[7] : 'sedang',
             status: ['active', 'completed', 'archived'].includes(r[8]) ? r[8] : 'active',
             note: String(r[9] || ''),
@@ -1957,12 +2026,12 @@ export const cloudApi = {
         state.dirtyLocal = true;
       }
 
-      if (budgetRows.length > 0 || cloudHasSettingsRow) {
+      if (budgetRows.length > 0 || (isV2Remote && cloudHasSettingsRow)) {
         state.budgets = budgetRows
           .filter((r) => r[0] && r[1] && r[2])
           .map((r) => ({
             id: String(r[0]),
-            month: String(r[1]).slice(0, 7),
+            month: normalizeJakartaMonth(r[1], fallbackMonth),
             category: String(r[2]),
             amount_limit: Math.max(1, Number(r[3]) || 1),
             is_demo: 0,
@@ -1976,7 +2045,7 @@ export const cloudApi = {
       state.transactions = txRows
         .filter((r) => r[0] && r[6])
         .map((r) => {
-          const occurredDate = String(r[1] || now.slice(0, 10)).slice(0, 10);
+          const occurredDate = normalizeJakartaDate(r[1], today);
           return {
             id: String(r[0]),
             type: ['expense', 'income', 'transfer', 'savings'].includes(r[3]) ? r[3] : 'expense',
@@ -1987,7 +2056,7 @@ export const cloudApi = {
             goal_id: r[9] ? String(r[9]) : null,
             note: String(r[10] || ''),
             occurred_date: occurredDate,
-            occurred_at: String(r[2] || `${occurredDate}T12:00:00.000Z`),
+            occurred_at: String(r[2] || `${occurredDate}T12:00:00+07:00`),
             sync_status: 'synced',
             is_demo: 0,
             created_at: now,
@@ -2010,6 +2079,8 @@ export const cloudApi = {
             remoteMap[k] = Number(v) || 0;
           } else if (k === 'daily_alarm_enabled' || k === 'daily_alarm_warning_80') {
             remoteMap[k] = String(v).toLowerCase() === 'true';
+          } else if (k === 'daily_alarm_muted_date') {
+            remoteMap[k] = v ? normalizeJakartaDate(v, '') : '';
           } else if (k === 'wallet_owners' || k === 'owner_phones' || k === 'custom_expense_categories' || k === 'custom_income_categories') {
             try {
               remoteMap[k] = JSON.parse(String(v));
@@ -2037,12 +2108,12 @@ export const cloudApi = {
             id: String(br[0]),
             name: String(br[1]),
             amount: Math.max(1, Number(br[2]) || 1),
-            due_date: String(br[3] || '').slice(0, 10),
+            due_date: normalizeJakartaDate(br[3], ''),
             category: String(br[4] || 'Cicilan & Leasing'),
             account_id: String(br[5] || ''),
             recurring: br[6] === 'once' ? 'once' : 'monthly',
             status: br[7] === 'paid' ? 'paid' : 'unpaid',
-            last_paid_date: String(br[8] || '').slice(0, 10),
+            last_paid_date: br[8] ? normalizeJakartaDate(br[8], '') : '',
             note: String(br[9] || ''),
             created_at: now,
             updated_at: String(br[10] || now)
@@ -2073,7 +2144,11 @@ export const cloudApi = {
             try {
               const billObj = JSON.parse(String(r[4] || '{}'));
               if (billObj && billObj.id && billObj.name) {
-                parsedBills.push(billObj);
+                parsedBills.push({
+                  ...billObj,
+                  due_date: normalizeJakartaDate(billObj.due_date, ''),
+                  last_paid_date: billObj.last_paid_date ? normalizeJakartaDate(billObj.last_paid_date, '') : ''
+                });
               }
             } catch {
               // ignore malformed bill json
@@ -2082,7 +2157,7 @@ export const cloudApi = {
         } else {
           parsedAlarms.push({
             id: rowId,
-            triggered_date: String(r[1] || '').slice(0, 10),
+            triggered_date: normalizeJakartaDate(r[1], ''),
             daily_limit: Number(r[2]) || 0,
             spent_amount: Number(r[3]) || 0,
             transaction_id: String(r[4] || ''),
@@ -2092,10 +2167,10 @@ export const cloudApi = {
         }
       }
 
-      if (hasSettingsSnapshot || parsedBills.length > 0) {
+      if (parsedBills.length > 0 || (isV2Remote && hasSettingsSnapshot)) {
         state.bills = parsedBills;
       } else if ((state.bills || []).length > 0 || Number(state.settings?.daily_budget_limit || 150000) !== 150000) {
-        // Cloud does not have bills/settings snapshot yet, but this device (e.g. phone) has local bills/settings -> push them up!
+        // Cloud does not have bills/settings snapshot yet, but this device has local bills/settings -> push them up!
         state.dirtyLocal = true;
       }
       state.alarms = parsedAlarms;

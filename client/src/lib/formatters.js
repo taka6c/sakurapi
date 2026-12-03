@@ -32,16 +32,102 @@ export function formatCompactRp(value, { masked = false } = {}) {
   return `${sign}Rp ${Math.round(abs)}`;
 }
 
+const JAKARTA_TZ = 'Asia/Jakarta';
+
+function formatJakartaParts(dateObj) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: JAKARTA_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(dateObj);
+  const map = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+  const hour = map.hour === '24' ? '00' : (map.hour || '00');
+  return {
+    year: map.year,
+    month: map.month,
+    day: map.day,
+    hour,
+    minute: map.minute || '00',
+    second: map.second || '00'
+  };
+}
+
 export function getTodayDate() {
   try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Jakarta',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(new Date());
+    const p = formatJakartaParts(new Date());
+    return `${p.year}-${p.month}-${p.day}`;
   } catch {
     return new Date().toISOString().slice(0, 10);
+  }
+}
+
+export function normalizeJakartaDate(rawValue, fallback = '') {
+  if (rawValue === null || rawValue === undefined) return fallback;
+  const raw = String(rawValue).trim();
+  if (!raw) return fallback;
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return raw;
+  }
+  const slashYmd = raw.match(/^(\d{4})\/(\d{2})\/(\d{2})$/);
+  if (slashYmd) {
+    return `${slashYmd[1]}-${slashYmd[2]}-${slashYmd[3]}`;
+  }
+  const dmy = raw.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+  }
+  // Naive local timestamp without explicit timezone offset: keep its literal calendar date
+  const naiveIso = raw.match(/^(\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}/);
+  if (naiveIso && !/(Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
+    return naiveIso[1];
+  }
+
+  const parsed = new Date(raw);
+  if (!Number.isNaN(parsed.getTime())) {
+    try {
+      const p = formatJakartaParts(parsed);
+      return `${p.year}-${p.month}-${p.day}`;
+    } catch {
+      return parsed.toISOString().slice(0, 10);
+    }
+  }
+  return /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : fallback;
+}
+
+export function normalizeJakartaMonth(rawValue, fallback = '') {
+  if (rawValue === null || rawValue === undefined) return fallback;
+  const raw = String(rawValue).trim();
+  if (!raw) return fallback;
+  if (/^\d{4}-\d{2}$/.test(raw)) {
+    return raw;
+  }
+  const slashYm = raw.match(/^(\d{4})\/(\d{2})$/);
+  if (slashYm) {
+    return `${slashYm[1]}-${slashYm[2]}`;
+  }
+  const normalizedDate = normalizeJakartaDate(raw, '');
+  if (normalizedDate && /^\d{4}-\d{2}/.test(normalizedDate)) {
+    return normalizedDate.slice(0, 7);
+  }
+  return fallback;
+}
+
+export function buildJakartaIso(dateStr, refDate = new Date()) {
+  const cleanDate = normalizeJakartaDate(dateStr, getTodayDate());
+  try {
+    const p = formatJakartaParts(refDate instanceof Date ? refDate : new Date(refDate));
+    return `${cleanDate}T${p.hour}:${p.minute}:${p.second}+07:00`;
+  } catch {
+    return `${cleanDate}T12:00:00+07:00`;
   }
 }
 
@@ -50,7 +136,8 @@ export function getCurrentMonth() {
 }
 
 export function shiftMonth(monthStr, delta) {
-  const [y, m] = monthStr.split('-').map(Number);
+  const clean = normalizeJakartaMonth(monthStr, getCurrentMonth());
+  const [y, m] = clean.split('-').map(Number);
   const d = new Date(Date.UTC(y, m - 1 + delta, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
@@ -62,16 +149,29 @@ export function formatMonthLabel(monthStr) {
 }
 
 export function formatDateIndo(dateStr) {
-  if (!dateStr) return '';
+  const clean = normalizeJakartaDate(dateStr, '');
+  if (!clean) return dateStr || '';
   const today = getTodayDate();
-  if (dateStr === today) return 'Hari Ini';
-  const d = new Date(`${dateStr}T12:00:00Z`);
-  if (Number.isNaN(d.getTime())) return dateStr;
+  if (clean === today) return 'Hari Ini';
+  const d = new Date(`${clean}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return clean;
   return `${d.getUTCDate()} ${MONTHS_ID[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
 }
 
 export function formatTimeShort(isoStr) {
-  if (!isoStr || isoStr.length < 16) return '';
+  if (!isoStr || typeof isoStr !== 'string') return '';
+  if (/(Z|[+-]\d{2}:?\d{2})$/i.test(isoStr)) {
+    const parsed = new Date(isoStr);
+    if (!Number.isNaN(parsed.getTime())) {
+      try {
+        const p = formatJakartaParts(parsed);
+        return `${p.hour}:${p.minute}`;
+      } catch {
+        // fallback below
+      }
+    }
+  }
+  if (isoStr.length < 16) return '';
   return isoStr.slice(11, 16);
 }
 

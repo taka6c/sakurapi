@@ -24,43 +24,64 @@ var TAB_CONFIG = {
     tabColor: '#2563EB',
     headerBg: '#1E3A8A',
     headers: ['ID', 'Nama Dompet', 'Penyedia', 'Tipe', 'Saldo (Rp)', 'Limit Kredit (Rp)', 'Tema Warna', 'Catatan & Pemilik', 'Urutan', 'Diperbarui'],
-    currencyCols: [5, 6]
+    currencyCols: [5, 6],
+    textCols: [1, 10],
+    dateCols: [],
+    monthCols: []
   },
   Transaksi: {
     tabColor: '#4F46E5',
     headerBg: '#312E81',
     headers: ['ID', 'Tanggal', 'Waktu ISO', 'Tipe', 'Nominal (Rp)', 'Kategori', 'Dompet ID', 'Nama Dompet', 'Ke Dompet ID', 'Target ID', 'Catatan', 'Status Sync', 'Diperbarui'],
-    currencyCols: [5]
+    currencyCols: [5],
+    textCols: [1, 2, 3, 7, 9, 10, 13],
+    dateCols: [2],
+    monthCols: []
   },
   Tenggat_Tagihan: {
     tabColor: '#D97706',
     headerBg: '#78350F',
     headers: ['ID', 'Nama Tagihan / Cicilan', 'Nominal (Rp)', 'Jatuh Tempo', 'Kategori', 'Dompet ID', 'Pengulangan', 'Status', 'Terakhir Dibayar', 'Catatan', 'Diperbarui'],
-    currencyCols: [3]
+    currencyCols: [3],
+    textCols: [1, 4, 6, 9, 11],
+    dateCols: [4, 9],
+    monthCols: []
   },
   Anggaran: {
     tabColor: '#7C3AED',
     headerBg: '#4C1D95',
     headers: ['ID', 'Bulan (YYYY-MM)', 'Kategori', 'Batas Anggaran (Rp)', 'Diperbarui', 'Terpakai (Rp)', 'Sisa (Rp)'],
-    currencyCols: [4, 6, 7]
+    currencyCols: [4, 6, 7],
+    textCols: [1, 2, 5],
+    dateCols: [],
+    monthCols: [2]
   },
   Target_Tabungan: {
     tabColor: '#0D9488',
     headerBg: '#134E4A',
     headers: ['ID', 'Nama Target', 'Ikon', 'Warna', 'Target (Rp)', 'Terkumpul (Rp)', 'Tenggat', 'Prioritas', 'Status', 'Catatan', 'Diperbarui', 'Progres (%)'],
-    currencyCols: [5, 6]
+    currencyCols: [5, 6],
+    textCols: [1, 7, 11],
+    dateCols: [7],
+    monthCols: []
   },
   Pengaturan_Alarm: {
     tabColor: '#475569',
     headerBg: '#1E293B',
     headers: ['Kunci', 'Nilai', 'Keterangan', 'Diperbarui'],
-    currencyCols: []
+    currencyCols: [],
+    textCols: [1, 2, 4],
+    dateCols: [],
+    monthCols: []
   },
   Log_Alarm: {
     tabColor: '#64748B',
     headerBg: '#334155',
     headers: ['ID', 'Tanggal Pemicu', 'Batas Harian (Rp)', 'Total Belanja Hari Itu (Rp)', 'Data / Transaksi', 'Status', 'Dicatat Pada'],
-    currencyCols: [3, 4]
+    currencyCols: [3, 4],
+    textCols: [1, 2, 7],
+    dateCols: [2],
+    monthCols: []
   }
 };
 
@@ -119,6 +140,7 @@ function doPost(e) {
 
     if (action === 'pull') {
       var out = {};
+      var tz = ss.getSpreadsheetTimeZone() || 'Asia/Jakarta';
       var pullTabs = ['Transaksi', 'Dompet', 'Anggaran', 'Target_Tabungan', 'Tenggat_Tagihan', 'Pengaturan_Alarm', 'Log_Alarm'];
       for (var p = 0; p < pullTabs.length; p++) {
         var tName = pullTabs[p];
@@ -128,7 +150,25 @@ function doPost(e) {
         } else {
           var cfg = TAB_CONFIG[tName];
           var colCount = cfg ? Math.min(sh.getLastColumn(), cfg.headers.length) : sh.getLastColumn();
-          out[tName] = sh.getRange(2, 1, sh.getLastRow() - 1, colCount).getValues();
+          var rawVals = sh.getRange(2, 1, sh.getLastRow() - 1, colCount).getValues();
+          var dateCols = cfg && cfg.dateCols ? cfg.dateCols : [];
+          var monthCols = cfg && cfg.monthCols ? cfg.monthCols : [];
+          for (var rIdx = 0; rIdx < rawVals.length; rIdx++) {
+            for (var cIdx = 0; cIdx < colCount; cIdx++) {
+              var cell = rawVals[rIdx][cIdx];
+              if (Object.prototype.toString.call(cell) === '[object Date]' && !isNaN(cell.getTime())) {
+                var colOneBased = cIdx + 1;
+                if (monthCols.indexOf(colOneBased) !== -1) {
+                  rawVals[rIdx][cIdx] = Utilities.formatDate(cell, tz, 'yyyy-MM');
+                } else if (dateCols.indexOf(colOneBased) !== -1) {
+                  rawVals[rIdx][cIdx] = Utilities.formatDate(cell, tz, 'yyyy-MM-dd');
+                } else {
+                  rawVals[rIdx][cIdx] = Utilities.formatDate(cell, tz, "yyyy-MM-dd'T'HH:mm:ssXXX");
+                }
+              }
+            }
+          }
+          out[tName] = rawVals;
         }
       }
       return jsonOut({ ok: true, version: 'v2', datasets: out });
@@ -183,6 +223,11 @@ function writeFormattedTab(ss, name, rawRows) {
     });
 
     var dataRange = sh.getRange(2, 1, normalized.length, colCount);
+    // Force plain-text format BEFORE setValues so YYYY-MM-DD and YYYY-MM never auto-convert to UTC Date objects
+    var textCols = cfg.textCols || [];
+    for (var tc = 0; tc < textCols.length; tc++) {
+      sh.getRange(2, textCols[tc], normalized.length, 1).setNumberFormat('@');
+    }
     dataRange.setValues(normalized).setVerticalAlignment('middle');
 
     // Zebra striping + subtle borders

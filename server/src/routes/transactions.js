@@ -95,7 +95,14 @@ router.post('/', (req, res, next) => {
     const now = nowIso();
     const today = getTodayDateString();
     const occurredDate = parsed.occurred_date || (parsed.occurred_at ? parsed.occurred_at.slice(0, 10) : today);
-    const occurredAt = parsed.occurred_at || `${occurredDate}T${now.slice(11)}`;
+    const timePart = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23'
+    }).format(new Date());
+    const occurredAt = parsed.occurred_at || `${occurredDate}T${timePart}+07:00`;
     const beforeDaily = getDailyBudgetStatus(today);
 
     const tx = {
@@ -227,7 +234,11 @@ router.put('/:id', (req, res, next) => {
     const now = nowIso();
     const today = getTodayDateString();
     const occurredDate = parsed.occurred_date || existing.occurred_date;
-    const occurredAt = parsed.occurred_at || `${occurredDate}T${existing.occurred_at.slice(11) || now.slice(11)}`;
+    const occurredAt = parsed.occurred_at || (
+      occurredDate !== existing.occurred_date
+        ? `${occurredDate}T${existing.occurred_at.slice(11) || '12:00:00+07:00'}`
+        : existing.occurred_at
+    );
 
     const updatedTx = {
       ...existing,

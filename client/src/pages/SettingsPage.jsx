@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { api } from '../lib/api.js';
 import {
@@ -60,6 +60,8 @@ export default function SettingsPage({
   const [showScript, setShowScript] = useState(false);
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingDaily, setSavingDaily] = useState(false);
+  const formDirtyRef = useRef(false);
   const [testingSheets, setTestingSheets] = useState(false);
   const [sheetsTestMsg, setSheetsTestMsg] = useState('');
   const [notifPerm, setNotifPerm] = useState(
@@ -67,7 +69,7 @@ export default function SettingsPage({
   );
 
   useEffect(() => {
-    if (!settings) return;
+    if (!settings || formDirtyRef.current) return;
     setProfileName(settings.profile_name || 'Taka & Salsa');
     setProfileInitials(settings.profile_initials || 'TS');
     setProfileAvatar(settings.profile_avatar || '');
@@ -100,6 +102,25 @@ export default function SettingsPage({
     reader.readAsDataURL(file);
   }
 
+  async function handleSaveDailyOnly() {
+    setSavingDaily(true);
+    try {
+      await onSaveSettings({
+        daily_budget_limit: Math.max(0, Number(dailyLimit) || 0),
+        daily_alarm_enabled: alarmEnabled,
+        daily_alarm_warning_80: warning80,
+        daily_alarm_sound: alarmSound,
+        daily_alarm_volume: Number(alarmVolume) || 0.8
+      });
+      formDirtyRef.current = false;
+      onNotify('Batas belanja harian dan pengaturan alarm berhasil disimpan.', 'success');
+    } catch (err) {
+      onNotify(err?.message || 'Gagal menyimpan batas harian.', 'error');
+    } finally {
+      setSavingDaily(false);
+    }
+  }
+
   async function handleSaveAll(e) {
     e.preventDefault();
     setSaving(true);
@@ -121,6 +142,7 @@ export default function SettingsPage({
         ...(privateKey.trim() ? { sheets_private_key: privateKey.trim() } : {}),
         sheets_auto_sync: autoSync
       });
+      formDirtyRef.current = false;
       setPrivateKey('');
       onNotify('Semua pengaturan berhasil disimpan.', 'success');
     } catch (err) {
@@ -556,14 +578,29 @@ export default function SettingsPage({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onTestAlarm(alarmSound, Number(alarmVolume))}
-            className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-white"
-            style={{ backgroundColor: 'var(--sage-btn)' }}
-          >
-            Uji Suara Alarm Sekarang
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onTestAlarm(alarmSound, Number(alarmVolume))}
+              className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold border"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)'
+              }}
+            >
+              Uji Suara Alarm
+            </button>
+            <button
+              type="button"
+              disabled={savingDaily}
+              onClick={handleSaveDailyOnly}
+              className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-60"
+              style={{ backgroundColor: 'var(--sage-btn)' }}
+            >
+              {savingDaily ? 'Menyimpan...' : 'Simpan Batas Harian'}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -577,7 +614,10 @@ export default function SettingsPage({
               min="0"
               step="any"
               value={dailyLimit}
-              onChange={(e) => setDailyLimit(e.target.value)}
+              onChange={(e) => {
+                formDirtyRef.current = true;
+                setDailyLimit(e.target.value);
+              }}
               className="w-full min-h-11 px-3.5 rounded-xl border text-base font-bold tabular-nums"
               style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
             />
@@ -590,7 +630,10 @@ export default function SettingsPage({
             <select
               id="set-alarm-sound"
               value={alarmSound}
-              onChange={(e) => setAlarmSound(e.target.value)}
+              onChange={(e) => {
+                formDirtyRef.current = true;
+                setAlarmSound(e.target.value);
+              }}
               className="w-full min-h-11 px-3.5 rounded-xl border text-sm font-medium"
               style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
             >
@@ -611,7 +654,10 @@ export default function SettingsPage({
               max="1"
               step="0.1"
               value={alarmVolume}
-              onChange={(e) => setAlarmVolume(e.target.value)}
+              onChange={(e) => {
+                formDirtyRef.current = true;
+                setAlarmVolume(e.target.value);
+              }}
               className="w-full min-h-11 accent-[var(--sage-600)]"
             />
           </div>
@@ -623,7 +669,10 @@ export default function SettingsPage({
               id="set-alarm-on"
               type="checkbox"
               checked={alarmEnabled}
-              onChange={(e) => setAlarmEnabled(e.target.checked)}
+              onChange={(e) => {
+                formDirtyRef.current = true;
+                setAlarmEnabled(e.target.checked);
+              }}
               className="w-5 h-5 accent-[var(--sage-600)]"
             />
             <span>Aktifkan alarm suara saat mencapai 100% batas harian</span>
@@ -634,7 +683,10 @@ export default function SettingsPage({
               id="set-warn-80"
               type="checkbox"
               checked={warning80}
-              onChange={(e) => setWarning80(e.target.checked)}
+              onChange={(e) => {
+                formDirtyRef.current = true;
+                setWarning80(e.target.checked);
+              }}
               className="w-5 h-5 accent-[var(--sage-600)]"
             />
             <span>Berikan tanda peringatan saat mencapai 80% batas harian</span>
