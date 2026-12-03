@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rumy-wallet-shell-v2';
+const CACHE_NAME = 'rumy-wallet-shell-v3';
 const SHELL_ASSETS = ['./manifest.webmanifest', './icon-192.svg', './icon-512.svg'];
 
 self.addEventListener('install', (event) => {

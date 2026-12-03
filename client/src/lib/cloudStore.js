@@ -65,6 +65,8 @@ function getDefaultState() {
     goals: [],
     bills: [],
     alarms: [],
+    dirtyLocal: false,
+    localWriteVersion: 0,
     hydratedFromSheets: false,
     settings: {
       profile_name: 'Taka & Salsa',
@@ -334,15 +336,48 @@ function buildDatasets(state) {
       g.note || '',
       g.updated_at
     ]),
-    Log_Alarm: state.alarms.map((al) => [
-      al.id,
-      al.triggered_date,
-      Number(al.daily_limit),
-      Number(al.spent_amount),
-      al.transaction_id || '',
-      al.acknowledged ? 'Ya' : 'Belum',
-      al.created_at
-    ])
+    Log_Alarm: [
+      [
+        '__RUMY_SETTINGS__',
+        getTodayDate(),
+        Number(state.settings?.daily_budget_limit || 0),
+        0,
+        JSON.stringify({
+          profile_name: state.settings?.profile_name || 'Taka & Salsa',
+          profile_initials: state.settings?.profile_initials || 'TS',
+          wallet_owners: state.settings?.wallet_owners || [...DEFAULT_WALLET_OWNERS],
+          owner_phones: state.settings?.owner_phones || { ...DEFAULT_OWNER_PHONES },
+          daily_budget_limit: Number(state.settings?.daily_budget_limit || 0),
+          daily_alarm_enabled: Boolean(state.settings?.daily_alarm_enabled),
+          daily_alarm_warning_80: Boolean(state.settings?.daily_alarm_warning_80),
+          daily_alarm_sound: state.settings?.daily_alarm_sound || 'chime',
+          daily_alarm_volume: Number(state.settings?.daily_alarm_volume ?? 0.8),
+          daily_alarm_muted_date: state.settings?.daily_alarm_muted_date || '',
+          custom_expense_categories: Array.isArray(state.settings?.custom_expense_categories) ? state.settings.custom_expense_categories : [],
+          custom_income_categories: Array.isArray(state.settings?.custom_income_categories) ? state.settings.custom_income_categories : []
+        }),
+        'SETTINGS',
+        nowIso()
+      ],
+      ...(state.bills || []).map((bill) => [
+        `__RUMY_BILL__:${bill.id}`,
+        bill.due_date || '',
+        Number(bill.amount || 0),
+        0,
+        JSON.stringify(bill),
+        bill.status || 'unpaid',
+        bill.updated_at || bill.created_at || nowIso()
+      ]),
+      ...(state.alarms || []).map((al) => [
+        al.id,
+        al.triggered_date,
+        Number(al.daily_limit),
+        Number(al.spent_amount),
+        al.transaction_id || '',
+        al.acknowledged ? 'Ya' : 'Belum',
+        al.created_at
+      ])
+    ]
   };
 }
 
@@ -351,6 +386,10 @@ let autoSyncQueued = false;
 
 function triggerCloudAutoSync() {
   const state = loadState();
+  state.dirtyLocal = true;
+  state.localWriteVersion = (Number(state.localWriteVersion) || 0) + 1;
+  saveState(state);
+
   if (state.settings.sheets_mode !== 'apps_script' || !state.settings.sheets_auto_sync || !state.settings.sheets_webhook_url) {
     return;
   }
@@ -378,6 +417,10 @@ let initialHydratePromise = null;
 let sessionHydrated = false;
 let lastPullAt = 0;
 
+function hasUnsyncedLocalChanges(state) {
+  return Boolean(state?.dirtyLocal) || (state?.transactions || []).some((tx) => tx.sync_status === 'pending');
+}
+
 async function ensureHydratedFromSheets() {
   if (sessionHydrated) return;
   const state = loadState();
@@ -385,14 +428,14 @@ async function ensureHydratedFromSheets() {
     sessionHydrated = true;
     return;
   }
-  const hasPending = state.transactions.some((tx) => tx.sync_status === 'pending');
+  const hasPending = hasUnsyncedLocalChanges(state);
   if (!initialHydratePromise) {
     initialHydratePromise = (async () => {
       try {
         if (hasPending) {
           await cloudApi.syncSheets();
         } else {
-          await cloudApi.pullSheets();
+          await cloudApi.pullSheets({ force: true });
         }
       } catch {
         // keep local cache if offline
@@ -1729,6 +1772,7 @@ export const cloudApi = {
       ...body
     };
     saveState(state);
+    triggerCloudAutoSync();
     return {
       settings: state.settings,
       dailyBudget: computeDailyBudgetStatus(state)
@@ -1763,11 +1807,14 @@ export const cloudApi = {
         datasets
       });
       const syncedAt = nowIso();
-      // Re-load latest state after async network call so transactions created while syncing are never overwritten
+      // Re-load latest state after async network call so writes created while syncing are never overwritten
       const latestState = loadState();
       latestState.transactions = latestState.transactions.map((tx) =>
         syncedIds.has(tx.id) ? { ...tx, sync_status: 'synced' } : tx
       );
+      if ((Number(latestState.localWriteVersion) || 0) === (Number(snapshot.localWriteVersion) || 0)) {
+        latestState.dirtyLocal = false;
+      }
       latestState.settings.sheets_last_sync = syncedAt;
       latestState.settings.sheets_last_error = '';
       saveState(latestState);
@@ -1803,7 +1850,7 @@ export const cloudApi = {
     if (state.settings.sheets_mode !== 'apps_script' || !state.settings.sheets_webhook_url) {
       return { ok: true, skipped: true };
     }
-    const hasPending = state.transactions.some((tx) => tx.sync_status === 'pending');
+    const hasPending = hasUnsyncedLocalChanges(state);
     if (!force && hasPending) {
       await cloudApi.syncSheets();
       return { ok: true, pushed: true };
@@ -1818,8 +1865,9 @@ export const cloudApi = {
     const goalRows = Array.isArray(datasets.Target_Tabungan) ? datasets.Target_Tabungan : [];
     const budgetRows = Array.isArray(datasets.Anggaran) ? datasets.Anggaran : [];
     const txRows = Array.isArray(datasets.Transaksi) ? datasets.Transaksi : [];
+    const alarmRows = Array.isArray(datasets.Log_Alarm) ? datasets.Log_Alarm : [];
 
-    if (dompetRows.length > 0 || txRows.length > 0 || goalRows.length > 0 || budgetRows.length > 0) {
+    if (dompetRows.length > 0 || txRows.length > 0 || goalRows.length > 0 || budgetRows.length > 0 || alarmRows.length > 0) {
       const defaultOwner = state.settings?.wallet_owners?.[0] || 'Taka';
       state.accounts = dompetRows
         .filter((r) => r[0] && r[1])
@@ -1896,9 +1944,57 @@ export const cloudApi = {
             updated_at: String(r[12] || now)
           };
         });
+
+      const parsedBills = [];
+      const parsedAlarms = [];
+      let hasSettingsSnapshot = false;
+
+      for (const r of alarmRows) {
+        const rowId = String(r[0] || '');
+        if (!rowId) continue;
+        if (rowId === '__RUMY_SETTINGS__') {
+          try {
+            const remoteSettings = JSON.parse(String(r[4] || '{}'));
+            state.settings = {
+              ...state.settings,
+              ...remoteSettings,
+              sheets_webhook_url: state.settings.sheets_webhook_url || DEFAULT_WEBHOOK_URL,
+              sheets_mode: state.settings.sheets_mode || 'apps_script'
+            };
+            hasSettingsSnapshot = true;
+          } catch {
+            // ignore malformed settings json
+          }
+        } else if (rowId.startsWith('__RUMY_BILL__:')) {
+          try {
+            const billObj = JSON.parse(String(r[4] || '{}'));
+            if (billObj && billObj.id && billObj.name) {
+              parsedBills.push(billObj);
+            }
+          } catch {
+            // ignore malformed bill json
+          }
+        } else {
+          parsedAlarms.push({
+            id: rowId,
+            triggered_date: String(r[1] || '').slice(0, 10),
+            daily_limit: Number(r[2]) || 0,
+            spent_amount: Number(r[3]) || 0,
+            transaction_id: String(r[4] || ''),
+            acknowledged: String(r[5] || '').toLowerCase() === 'ya',
+            created_at: String(r[6] || now)
+          });
+        }
+      }
+
+      if (hasSettingsSnapshot || parsedBills.length > 0) {
+        state.bills = parsedBills;
+      }
+      state.alarms = parsedAlarms;
     }
 
     const syncedAt = nowIso();
+    state.dirtyLocal = false;
     state.settings.sheets_last_sync = syncedAt;
     state.settings.sheets_last_error = '';
     saveState(state);
@@ -1910,7 +2006,8 @@ export const cloudApi = {
         Dompet: state.accounts.length,
         Target_Tabungan: state.goals.length,
         Anggaran: state.budgets.length,
-        Transaksi: state.transactions.length
+        Transaksi: state.transactions.length,
+        Tagihan: (state.bills || []).length
       },
       settings: state.settings
     };
@@ -1920,6 +2017,7 @@ export const cloudApi = {
     const state = loadState();
     state.settings.daily_alarm_muted_date = getTodayDate();
     saveState(state);
+    triggerCloudAutoSync();
     return {
       settings: state.settings,
       dailyBudget: computeDailyBudgetStatus(state)
@@ -1930,6 +2028,7 @@ export const cloudApi = {
     const state = loadState();
     state.settings.daily_alarm_muted_date = '';
     saveState(state);
+    triggerCloudAutoSync();
     return {
       settings: state.settings,
       dailyBudget: computeDailyBudgetStatus(state)
@@ -2050,7 +2149,7 @@ export const cloudApi = {
 
   async syncTwoWay() {
     const state = loadState();
-    const hasPending = state.transactions.some((tx) => tx.sync_status === 'pending');
+    const hasPending = hasUnsyncedLocalChanges(state);
     if (hasPending) {
       const pushRes = await cloudApi.syncSheets();
       return { mode: 'push', ...pushRes };
