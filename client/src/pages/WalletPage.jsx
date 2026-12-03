@@ -48,7 +48,6 @@ export default function WalletPage({
   onDeleteTransaction,
   onCleanupAudit,
   onConvertToTransfer,
-  onReconcilePartnerCash,
   onReconcileWalletBalance,
   onAddCustomCategory,
   onSaveBudget,
@@ -469,7 +468,6 @@ export default function WalletPage({
             onDeleteTransaction={onDeleteTransaction}
             onCleanupAudit={onCleanupAudit}
             onConvertToTransfer={onConvertToTransfer}
-            onReconcilePartnerCash={onReconcilePartnerCash}
             onReconcileWalletBalance={onReconcileWalletBalance}
           />
           <InsightsPage

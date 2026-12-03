@@ -444,7 +444,13 @@ function parseBankStatementBlocks(lines, { effectiveMonth, sourceAccountId, acco
   return results;
 }
 
-function detectInternalWalletMatch(desc, sourceAccountId, accounts = [], settings = {}) {
+function detectInternalWalletMatch() {
+  // Auto-conversion to internal transfer is disabled so imported mutations stay
+  // strictly as income/expense and never distort manual wallet balances.
+  return null;
+}
+
+function _legacyDetectInternalWalletMatch(desc, sourceAccountId, accounts = [], settings = {}) {
   const upper = String(desc || '').toUpperCase();
   const sourceAcc = accounts.find((a) => a.id === sourceAccountId);
   const sourceOwner = String(sourceAcc?.owner || 'Taka').toUpperCase();

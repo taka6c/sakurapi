@@ -15,13 +15,11 @@ export default function SmartAuditCard({
   onDeleteTransaction,
   onCleanupAudit,
   onConvertToTransfer,
-  onReconcilePartnerCash,
   onReconcileWalletBalance
 }) {
   const [activeTab, setActiveTab] = useState('leaks');
   const [busyId, setBusyId] = useState('');
   const [cleaningAll, setCleaningAll] = useState(false);
-  const [reconciling, setReconciling] = useState(false);
   const [selectedWalletId, setSelectedWalletId] = useState('');
   const [actualBalanceInput, setActualBalanceInput] = useState('0');
   const [reconcilingWallet, setReconcilingWallet] = useState(false);
@@ -74,16 +72,6 @@ export default function SmartAuditCard({
       await onCleanupAudit(opts);
     } finally {
       setCleaningAll(false);
-    }
-  }
-
-  async function handleReconcileClick() {
-    if (!onReconcilePartnerCash) return;
-    setReconciling(true);
-    try {
-      await onReconcilePartnerCash();
-    } finally {
-      setReconciling(false);
     }
   }
 
@@ -158,32 +146,17 @@ export default function SmartAuditCard({
           </p>
         </div>
 
-        {/* 3 Compact Summary Pills + Bulk Cleanup Button */}
+        {/* Compact Summary Pills + Duplicate Cleanup Button */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {onReconcilePartnerCash && (
-            <button
-              type="button"
-              disabled={reconciling}
-              onClick={handleReconcileClick}
-              className="min-h-9 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors disabled:opacity-60"
-              style={{
-                backgroundColor: 'var(--bg-subtle)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-primary)'
-              }}
-            >
-              {reconciling ? 'Menyesuaikan...' : 'Rapikan Transfer & Nolkan Cash/GoPay/DANA'}
-            </button>
-          )}
-          {(audit.duplicates.totalCount > 0 || audit.transfers.suspected.length > 0) && onCleanupAudit && (
+          {audit.duplicates.totalCount > 0 && onCleanupAudit && (
             <button
               type="button"
               disabled={cleaningAll}
-              onClick={() => handleBulkCleanup({ removeDuplicates: true, convertTransfers: true })}
+              onClick={() => handleBulkCleanup({ removeDuplicates: true, convertTransfers: false })}
               className="min-h-9 px-3 py-1.5 rounded-xl text-xs font-bold text-white disabled:opacity-60"
               style={{ backgroundColor: 'var(--sage-btn)' }}
             >
-              {cleaningAll ? 'Merapikan...' : 'Rapikan Semua (Hapus Double + Ubah Transfer)'}
+              {cleaningAll ? 'Menghapus...' : `Hapus Double (${audit.duplicates.totalCount})`}
             </button>
           )}
           {tabs.map((tab) => {
@@ -494,19 +467,8 @@ export default function SmartAuditCard({
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold" style={{ color: 'var(--sage-600)' }}>
-                  Terdeteksi {audit.transfers.suspected.length} Pengeluaran yang Sebenarnya Transfer ke Akun Lain ({formatRp(audit.transfers.totalSuspectedAmount, { masked: hideBalances })})
+                  Saran Manual: {audit.transfers.suspected.length} Pengeluaran yang Mirip Transfer ({formatRp(audit.transfers.totalSuspectedAmount, { masked: hideBalances })})
                 </span>
-                {onCleanupAudit && (
-                  <button
-                    type="button"
-                    disabled={cleaningAll}
-                    onClick={() => handleBulkCleanup({ removeDuplicates: false, convertTransfers: true })}
-                    className="min-h-8 px-3 py-1 rounded-lg text-[11px] font-bold text-white disabled:opacity-60"
-                    style={{ backgroundColor: 'var(--sage-btn)' }}
-                  >
-                    {cleaningAll ? 'Mengubah...' : `Ubah Semua Jadi Transfer (${audit.transfers.suspected.length})`}
-                  </button>
-                )}
               </div>
 
               <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
@@ -596,7 +558,12 @@ export default function SmartAuditCard({
                   </label>
                   <select
                     value={activeMathAccount?.id || ''}
-                    onChange={(e) => setSelectedWalletId(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedWalletId(nextId);
+                      const nextAcc = accounts.find((a) => a.id === nextId);
+                      if (nextAcc) setActualBalanceInput(String(Math.round(Number(nextAcc.balance || 0))));
+                    }}
                     className="w-full min-h-10 rounded-xl border px-3 text-xs font-semibold"
                     style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
                   >
@@ -634,10 +601,13 @@ export default function SmartAuditCard({
                       ? 'Menyesuaikan...'
                       : (mathAudit?.discrepancyGap || 0) === 0
                         ? 'Saldo Sudah Cocok'
-                        : 'Catat Selisih ke Pengeluaran Lainnya'}
+                        : 'Sesuaikan Saldo Dompet Sekarang'}
                   </button>
                 )}
               </div>
+              <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                Sinkronisasi manual ini langsung menyamakan angka saldo dompet ke Saldo Asli Anda tanpa membuat transaksi Pengeluaran/Pemasukan lainnya.
+              </p>
 
               {mathAudit && (
                 <>

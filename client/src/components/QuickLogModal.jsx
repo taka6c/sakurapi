@@ -16,6 +16,121 @@ import { Modal } from './StateViews.jsx';
 const QUICK_CHIPS = [10000, 25000, 50000, 100000];
 const FEE_CHIPS = [0, 1000, 2500, 6500];
 
+const CALC_KEYS = [
+  ['7', '8', '9', '/'],
+  ['4', '5', '6', '*'],
+  ['1', '2', '3', '-'],
+  ['0', '000', 'BACK', '+']
+];
+
+const OP_DISPLAY = { '/': '÷', '*': '×', '-': '-', '+': '+' };
+
+function evaluateMoneyExpression(raw) {
+  const cleaned = String(raw || '')
+    .replace(/×|x|X/g, '*')
+    .replace(/÷|:/g, '/')
+    .replace(/,/g, '.')
+    .replace(/\b(\d{1,3}(?:\.\d{3})+)\b/g, (m) => m.replace(/\./g, ''))
+    .replace(/\s+/g, '');
+
+  if (!cleaned) return { value: 0, isExpression: false, valid: false };
+
+  const hasOperator = /[+\-*/()]/.test(cleaned.slice(1));
+  if (!/^[0-9+\-*/().]+$/.test(cleaned)) {
+    return { value: 0, isExpression: hasOperator, valid: false };
+  }
+
+  // Tokenize numbers and operators
+  const tokens = [];
+  let i = 0;
+  while (i < cleaned.length) {
+    const ch = cleaned[i];
+    if ((ch >= '0' && ch <= '9') || ch === '.') {
+      let numStr = '';
+      let dotCount = 0;
+      while (i < cleaned.length && ((cleaned[i] >= '0' && cleaned[i] <= '9') || cleaned[i] === '.')) {
+        if (cleaned[i] === '.') dotCount += 1;
+        if (dotCount > 1) return { value: 0, isExpression: hasOperator, valid: false };
+        numStr += cleaned[i];
+        i += 1;
+      }
+      tokens.push({ type: 'num', val: Number(numStr) });
+    } else if ('+-*/()'.includes(ch)) {
+      tokens.push({ type: 'op', val: ch });
+      i += 1;
+    } else {
+      return { value: 0, isExpression: hasOperator, valid: false };
+    }
+  }
+
+  let pos = 0;
+  function peek() {
+    return tokens[pos];
+  }
+  function consume() {
+    const t = tokens[pos];
+    pos += 1;
+    return t;
+  }
+
+  function parseExpression() {
+    let left = parseTerm();
+    while (peek() && peek().type === 'op' && (peek().val === '+' || peek().val === '-')) {
+      const op = consume().val;
+      const right = parseTerm();
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  }
+
+  function parseTerm() {
+    let left = parseFactor();
+    while (peek() && peek().type === 'op' && (peek().val === '*' || peek().val === '/')) {
+      const op = consume().val;
+      const right = parseFactor();
+      if (op === '/' && right === 0) throw new Error('DIV_ZERO');
+      left = op === '*' ? left * right : left / right;
+    }
+    return left;
+  }
+
+  function parseFactor() {
+    const t = peek();
+    if (!t) throw new Error('UNEXPECTED_END');
+    if (t.type === 'op' && (t.val === '+' || t.val === '-')) {
+      consume();
+      const val = parseFactor();
+      return t.val === '-' ? -val : val;
+    }
+    if (t.type === 'op' && t.val === '(') {
+      consume();
+      const val = parseExpression();
+      if (!peek() || peek().val !== ')') throw new Error('UNCLOSED_PAREN');
+      consume();
+      return val;
+    }
+    if (t.type === 'num') {
+      consume();
+      return t.val;
+    }
+    throw new Error('BAD_TOKEN');
+  }
+
+  try {
+    const result = parseExpression();
+    if (pos !== tokens.length || !Number.isFinite(result)) {
+      return { value: 0, isExpression: hasOperator, valid: false };
+    }
+    return {
+      value: Math.max(0, Math.round(result)),
+      isExpression: hasOperator,
+      valid: result > 0
+    };
+  } catch {
+    return { value: 0, isExpression: hasOperator, valid: false };
+  }
+}
+
 export default function QuickLogModal({
   open,
   initialType = 'expense',
@@ -52,6 +167,9 @@ export default function QuickLogModal({
   const [scanStatus, setScanStatus] = useState('');
   const [receiptPreview, setReceiptPreview] = useState('');
 
+  // Compact money calculator toggle
+  const [showCalculator, setShowCalculator] = useState(false);
+
   useEffect(() => {
     if (!open) return;
     setError('');
@@ -62,6 +180,7 @@ export default function QuickLogModal({
     setScanningReceipt(false);
     setScanStatus('');
     setReceiptPreview('');
+    setShowCalculator(false);
 
     const expCats = getExpenseCategories(settings);
     const incCats = getIncomeCategories(settings);
@@ -122,8 +241,38 @@ export default function QuickLogModal({
   }
 
   function addChip(chip) {
-    const current = Number(amount) || 0;
+    const currentEval = evaluateMoneyExpression(amount);
+    const current = currentEval.valid ? currentEval.value : (Number(amount) || 0);
     setAmount(String(current + chip));
+  }
+
+  function handleCalcKey(key) {
+    if (key === 'CLEAR') {
+      setAmount('');
+      return;
+    }
+    if (key === 'BACK') {
+      setAmount((prev) => String(prev || '').slice(0, -1));
+      return;
+    }
+    if (key === 'EVAL') {
+      const evaluated = evaluateMoneyExpression(amount);
+      if (evaluated.valid) {
+        setAmount(String(evaluated.value));
+      }
+      return;
+    }
+    setAmount((prev) => {
+      const str = String(prev || '');
+      const isOp = ['+', '-', '*', '/'].includes(key);
+      if (isOp) {
+        if (!str) return '';
+        if (/[+\-*/]$/.test(str)) {
+          return `${str.slice(0, -1)}${key}`;
+        }
+      }
+      return `${str}${key}`;
+    });
   }
 
   async function handleSaveInlineCategory() {
@@ -169,7 +318,8 @@ export default function QuickLogModal({
     }
   }
 
-  const parsedAmount = Number(amount) || 0;
+  const calcResult = evaluateMoneyExpression(amount);
+  const parsedAmount = calcResult.valid ? calcResult.value : 0;
   const parsedFee = type === 'transfer' ? Math.max(0, Number(transferFee) || 0) : 0;
   const today = getTodayDate();
   const showDailyImpact =
@@ -373,17 +523,31 @@ export default function QuickLogModal({
           )}
 
           <div>
-            <label htmlFor="tx-amount" className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              {type === 'transfer' ? 'Nominal Transfer Antar Dompet (Rp)' : 'Nominal (Rupiah)'}
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label htmlFor="tx-amount" className="block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                {type === 'transfer' ? 'Nominal Transfer Antar Dompet (Rp)' : 'Nominal (Rupiah) / Bisa Ketik Rumus'}
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowCalculator((v) => !v)}
+                aria-expanded={showCalculator}
+                className="min-h-8 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors"
+                style={{
+                  backgroundColor: showCalculator ? 'var(--sage-soft)' : 'var(--bg-subtle)',
+                  borderColor: showCalculator ? 'var(--sage-btn)' : 'var(--border-subtle)',
+                  color: showCalculator ? 'var(--text-primary)' : 'var(--text-secondary)'
+                }}
+              >
+                {showCalculator ? 'Tutup Kalkulator' : 'Kalkulator'}
+              </button>
+            </div>
             <input
               id="tx-amount"
-              type="number"
-              min="1"
-              step="any"
+              type="text"
               required
-              inputMode="numeric"
-              placeholder="Contoh: 45000"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="Contoh: 45000 atau 25000+15000*2"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="w-full min-h-12 px-4 rounded-xl border text-lg font-display font-bold tabular-nums"
@@ -393,6 +557,96 @@ export default function QuickLogModal({
                 color: 'var(--text-primary)'
               }}
             />
+
+            {calcResult.isExpression && (
+              <div
+                className="mt-2 rounded-xl px-3 py-2 border flex items-center justify-between gap-2 text-xs"
+                style={{
+                  backgroundColor: calcResult.valid ? 'var(--sage-soft)' : 'var(--warning-bg)',
+                  borderColor: calcResult.valid ? 'var(--sage-600)' : 'var(--warning)',
+                  color: 'var(--text-primary)'
+                }}
+              >
+                <span className="font-semibold tabular-nums">
+                  {calcResult.valid
+                    ? `Hasil hitung: ${formatRp(calcResult.value)}`
+                    : 'Lanjutkan rumus (contoh: 25000+15000)'}
+                </span>
+                {calcResult.valid && (
+                  <button
+                    type="button"
+                    onClick={() => handleCalcKey('EVAL')}
+                    className="min-h-7 px-2.5 py-0.5 rounded-lg text-[11px] font-bold text-white shrink-0"
+                    style={{ backgroundColor: 'var(--sage-btn)' }}
+                  >
+                    = Pakai Hasil
+                  </button>
+                )}
+              </div>
+            )}
+
+            <AnimatePresence initial={false}>
+              {showCalculator && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.18 }}
+                  className="overflow-hidden"
+                >
+                  <div
+                    className="mt-2.5 p-2.5 rounded-2xl border space-y-2"
+                    style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {CALC_KEYS.flat().map((key) => {
+                        const isOp = ['+', '-', '*', '/'].includes(key);
+                        const isBack = key === 'BACK';
+                        const label = isBack ? '⌫' : OP_DISPLAY[key] || key;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => handleCalcKey(key)}
+                            className="min-h-10 rounded-xl border text-sm font-display font-bold tabular-nums transition-colors active:scale-95"
+                            style={{
+                              backgroundColor: isOp ? 'var(--sage-soft)' : 'var(--bg-surface)',
+                              borderColor: isOp ? 'var(--sage-600)' : 'var(--border-subtle)',
+                              color: isOp ? 'var(--sage-700)' : 'var(--text-primary)'
+                            }}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCalcKey('CLEAR')}
+                        className="min-h-10 rounded-xl border text-xs font-bold transition-colors active:scale-95"
+                        style={{
+                          backgroundColor: 'var(--danger-bg)',
+                          borderColor: 'var(--danger)',
+                          color: 'var(--danger-ink)'
+                        }}
+                      >
+                        C
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCalcKey('EVAL')}
+                        className="col-span-3 min-h-10 rounded-xl text-xs font-bold text-white transition-colors active:scale-95"
+                        style={{ backgroundColor: 'var(--sage-btn)' }}
+                      >
+                        = Hitung Total {calcResult.valid ? `(${formatRp(calcResult.value)})` : ''}
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             <div className="flex flex-wrap gap-2 mt-2">
               {QUICK_CHIPS.map((chip) => (
                 <motion.button

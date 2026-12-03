@@ -230,20 +230,11 @@ export default function App() {
     );
   }
 
-  async function handleReconcilePartnerCash() {
-    const res = await api.reconcilePartnerDataAndZeroCash();
-    await refreshAll(month);
-    notify(
-      `Data dirapikan: ${res.deletedDuplicates || 0} double dihapus, ${res.revertedToExpense || 0} jadi pengeluaran, ${res.convertedToTransfer || 0} jadi transfer, ${res.zeroedCashCount || 0} dompet dinolkan ke Pengeluaran Lainnya.`,
-      'success'
-    );
-  }
-
   async function handleReconcileWalletBalance(accountId, actualBalance) {
     const res = await api.reconcileWalletActualBalance(accountId, actualBalance);
     await refreshAll(month);
     notify(
-      `Saldo ${res.account?.name || 'dompet'} disesuaikan ke ${formatRp(actualBalance)} (selisih ${formatRp(Math.abs(res.diff || 0))} dicatat ke Lainnya).`,
+      `Saldo ${res.account?.name || 'dompet'} disamakan langsung ke ${formatRp(actualBalance)} tanpa membuat transaksi tambahan.`,
       'success'
     );
   }
@@ -491,7 +482,6 @@ export default function App() {
                   onEditTransaction={handleEditTransaction}
                   onDeleteTransaction={handleDeleteTransaction}
                   onCleanupAudit={handleCleanupAudit}
-                  onReconcilePartnerCash={handleReconcilePartnerCash}
                   onReconcileWalletBalance={handleReconcileWalletBalance}
                   onConvertToTransfer={async (tx, targetAccountId) => {
                     await handleSubmitTransaction(

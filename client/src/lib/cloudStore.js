@@ -2280,50 +2280,9 @@ export const cloudApi = {
     if (!acc) throw new Error('Dompet tidak ditemukan.');
 
     const now = nowIso();
-    const today = getTodayDate();
     const currentBal = Math.round(Number(acc.balance || 0));
     const targetBal = Math.round(Number(actualBalance || 0));
     const diff = currentBal - targetBal;
-
-    if (diff > 0) {
-      const tx = {
-        id: newId(),
-        type: 'expense',
-        amount: diff,
-        category: 'Lainnya',
-        account_id: acc.id,
-        to_account_id: null,
-        goal_id: null,
-        note: `Pengeluaran lainnya (penyesuaian saldo asli ${acc.name} = Rp ${targetBal.toLocaleString('id-ID')})`,
-        occurred_date: today,
-        occurred_at: `${today}T12:00:00+07:00`,
-        sync_status: 'pending',
-        is_demo: acc.is_demo || 0,
-        created_at: now,
-        updated_at: now
-      };
-      state.transactions.unshift(tx);
-      applyTransactionBalance(state, tx, 1);
-    } else if (diff < 0) {
-      const tx = {
-        id: newId(),
-        type: 'income',
-        amount: Math.abs(diff),
-        category: 'Lainnya',
-        account_id: acc.id,
-        to_account_id: null,
-        goal_id: null,
-        note: `Pemasukan lainnya (penyesuaian saldo asli ${acc.name} = Rp ${targetBal.toLocaleString('id-ID')})`,
-        occurred_date: today,
-        occurred_at: `${today}T12:00:00+07:00`,
-        sync_status: 'pending',
-        is_demo: acc.is_demo || 0,
-        created_at: now,
-        updated_at: now
-      };
-      state.transactions.unshift(tx);
-      applyTransactionBalance(state, tx, 1);
-    }
 
     acc.balance = targetBal;
     acc.updated_at = now;
