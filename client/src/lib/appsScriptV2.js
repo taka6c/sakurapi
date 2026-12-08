@@ -110,9 +110,47 @@ var TYPE_COLORS = {
   savings: { bg: '#CCFBF1', fg: '#115E59' }
 };
 
+var FALLBACK_ACCESS_KEY = '__RUMY_ACCESS_KEY__';
+
+function getConfiguredAccessKey() {
+  try {
+    var propKey = PropertiesService.getScriptProperties().getProperty('RUMY_ACCESS_KEY');
+    if (propKey && String(propKey).trim()) return String(propKey).trim();
+  } catch (e) {
+    // ignore ScriptProperties lookup failure
+  }
+  if (FALLBACK_ACCESS_KEY && FALLBACK_ACCESS_KEY !== '__RUMY_ACCESS_KEY__') {
+    return String(FALLBACK_ACCESS_KEY).trim();
+  }
+  return '';
+}
+
+function isTokenAuthorized(provided) {
+  var expected = getConfiguredAccessKey();
+  if (!expected) return false;
+  var a = String(provided || '');
+  if (a.length !== expected.length) return false;
+  var diff = 0;
+  for (var i = 0; i < expected.length; i++) {
+    diff |= a.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function doGet() {
+  return jsonOut({ ok: true, service: 'RUMY WALLET Connector', protected: true });
+}
+
 function doPost(e) {
   try {
     var payload = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : '{}');
+    if (!isTokenAuthorized(payload.auth_token)) {
+      return jsonOut({
+        ok: false,
+        code: 'UNAUTHORIZED',
+        error: 'Akses ditolak: Token Rahasia (auth_token) tidak cocok atau belum dipasang di Apps Script.'
+      });
+    }
     var action = payload.action || 'ping';
     var ss = SpreadsheetApp.getActiveSpreadsheet();
 
@@ -377,3 +415,12 @@ function jsonOut(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 `;
+
+export function buildAppsScriptWithToken(token = '') {
+  const clean = String(token || '').replace(/['"\\]/g, '').trim();
+  if (!clean) return RUMY_APPS_SCRIPT_V2;
+  return RUMY_APPS_SCRIPT_V2.replace(
+    "var FALLBACK_ACCESS_KEY = '__RUMY_ACCESS_KEY__';",
+    `var FALLBACK_ACCESS_KEY = '${clean}';`
+  );
+}

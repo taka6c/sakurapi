@@ -10,10 +10,15 @@ import {
   shiftMonth
 } from './formatters.js';
 import { analyzeTransactionsAudit, suggestTransferTarget } from './smartAudit.js';
-import { RUMY_APPS_SCRIPT_V2 } from './appsScriptV2.js';
-
-const STORAGE_KEY = 'sakurapi_cloud_db_v1';
-const DEFAULT_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbztVpi8Nkuno8XxYD69qizp3hEInTxvMbLe_l7G8rBGYnS6cxANu2fyEueFgYXVEQa7kg/exec';
+import { buildAppsScriptWithToken } from './appsScriptV2.js';
+import {
+  flushVaultWrites,
+  getInMemoryDbState,
+  getInMemorySecrets,
+  isVaultUnlocked,
+  queueEncryptedDbSave,
+  updateVaultSecrets
+} from './securityVault.js';
 
 const SHORT_MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
@@ -91,7 +96,7 @@ function getDefaultState() {
       daily_alarm_volume: 0.8,
       daily_alarm_muted_date: '',
       sheets_mode: 'apps_script',
-      sheets_webhook_url: DEFAULT_WEBHOOK_URL,
+      sheets_webhook_url: '',
       sheets_spreadsheet_id: '',
       sheets_service_email: '',
       sheets_private_key_configured: false,
@@ -105,81 +110,87 @@ function getDefaultState() {
   };
 }
 
+export function normalizeStateShape(parsed = {}) {
+  const def = getDefaultState();
+  const owners = Array.isArray(parsed.settings?.wallet_owners) && parsed.settings.wallet_owners.length > 0
+    ? parsed.settings.wallet_owners
+    : def.settings.wallet_owners;
+  const defaultOwner = owners[0] || 'Taka';
+  const normalizedAccounts = Array.isArray(parsed.accounts)
+    ? parsed.accounts.map((a) => ({
+        ...a,
+        owner: String(a.owner || '').trim() || defaultOwner
+      }))
+    : [];
+  const normalizedTransactions = Array.isArray(parsed.transactions)
+    ? parsed.transactions.map((tx) => ({
+        ...tx,
+        occurred_date: normalizeJakartaDate(tx?.occurred_date || tx?.occurred_at, getTodayDate())
+      }))
+    : [];
+  const normalizedBudgets = Array.isArray(parsed.budgets)
+    ? parsed.budgets.map((b) => ({
+        ...b,
+        month: normalizeJakartaMonth(b?.month, getCurrentMonth())
+      }))
+    : [];
+  const normalizedGoals = Array.isArray(parsed.goals)
+    ? parsed.goals.map((g) => ({
+        ...g,
+        deadline: g?.deadline ? normalizeJakartaDate(g.deadline, '') : ''
+      }))
+    : [];
+  const normalizedBills = Array.isArray(parsed.bills)
+    ? parsed.bills.map((bill) => ({
+        ...bill,
+        due_date: normalizeJakartaDate(bill?.due_date, ''),
+        last_paid_date: bill?.last_paid_date ? normalizeJakartaDate(bill.last_paid_date, '') : ''
+      }))
+    : [];
+  const safeSettings = { ...(parsed.settings || {}) };
+  delete safeSettings.sheets_api_token;
+  return {
+    ...def,
+    ...parsed,
+    accounts: normalizedAccounts,
+    transactions: normalizedTransactions,
+    budgets: normalizedBudgets,
+    goals: normalizedGoals,
+    bills: normalizedBills,
+    settings: {
+      ...def.settings,
+      ...safeSettings,
+      wallet_owners: owners,
+      owner_phones: {
+        ...DEFAULT_OWNER_PHONES,
+        ...(safeSettings.owner_phones || {})
+      },
+      cleaned_tx_signatures: Array.isArray(safeSettings.cleaned_tx_signatures)
+        ? safeSettings.cleaned_tx_signatures
+        : [],
+      sheets_webhook_url: safeSettings.sheets_webhook_url || '',
+      sheets_mode: safeSettings.sheets_mode || 'apps_script'
+    }
+  };
+}
+
 function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return getDefaultState();
-    const parsed = JSON.parse(raw);
-    const def = getDefaultState();
-    const owners = Array.isArray(parsed.settings?.wallet_owners) && parsed.settings.wallet_owners.length > 0
-      ? parsed.settings.wallet_owners
-      : def.settings.wallet_owners;
-    const defaultOwner = owners[0] || 'Taka';
-    const normalizedAccounts = Array.isArray(parsed.accounts)
-      ? parsed.accounts.map((a) => ({
-          ...a,
-          owner: String(a.owner || '').trim() || defaultOwner
-        }))
-      : [];
-    const normalizedTransactions = Array.isArray(parsed.transactions)
-      ? parsed.transactions.map((tx) => ({
-          ...tx,
-          occurred_date: normalizeJakartaDate(tx?.occurred_date || tx?.occurred_at, getTodayDate())
-        }))
-      : [];
-    const normalizedBudgets = Array.isArray(parsed.budgets)
-      ? parsed.budgets.map((b) => ({
-          ...b,
-          month: normalizeJakartaMonth(b?.month, getCurrentMonth())
-        }))
-      : [];
-    const normalizedGoals = Array.isArray(parsed.goals)
-      ? parsed.goals.map((g) => ({
-          ...g,
-          deadline: g?.deadline ? normalizeJakartaDate(g.deadline, '') : ''
-        }))
-      : [];
-    const normalizedBills = Array.isArray(parsed.bills)
-      ? parsed.bills.map((bill) => ({
-          ...bill,
-          due_date: normalizeJakartaDate(bill?.due_date, ''),
-          last_paid_date: bill?.last_paid_date ? normalizeJakartaDate(bill.last_paid_date, '') : ''
-        }))
-      : [];
-    return {
-      ...def,
-      ...parsed,
-      accounts: normalizedAccounts,
-      transactions: normalizedTransactions,
-      budgets: normalizedBudgets,
-      goals: normalizedGoals,
-      bills: normalizedBills,
-      settings: {
-        ...def.settings,
-        ...(parsed.settings || {}),
-        wallet_owners: owners,
-        owner_phones: {
-          ...DEFAULT_OWNER_PHONES,
-          ...(parsed.settings?.owner_phones || {})
-        },
-        cleaned_tx_signatures: Array.isArray(parsed.settings?.cleaned_tx_signatures)
-          ? parsed.settings.cleaned_tx_signatures
-          : [],
-        sheets_webhook_url: parsed.settings?.sheets_webhook_url || DEFAULT_WEBHOOK_URL,
-        sheets_mode: parsed.settings?.sheets_mode || 'apps_script'
-      }
-    };
-  } catch {
-    return getDefaultState();
-  }
+  const secrets = getInMemorySecrets();
+  const parsed = getInMemoryDbState();
+  const normalized = normalizeStateShape(parsed);
+  normalized.settings.sheets_webhook_url = secrets.webhookUrl || normalized.settings.sheets_webhook_url || '';
+  normalized.settings.sheets_api_token_configured = Boolean(secrets.apiToken);
+  return normalized;
 }
 
 function saveState(state) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // ignore quota error
-  }
+  const cleanSettings = { ...(state?.settings || {}) };
+  delete cleanSettings.sheets_api_token;
+  delete cleanSettings.sheets_api_token_configured;
+  queueEncryptedDbSave({
+    ...state,
+    settings: cleanSettings
+  });
 }
 
 function computeNetWorthSummary(accounts) {
@@ -288,14 +299,19 @@ function enrichTransactions(state, rows) {
 }
 
 // Call Google Apps Script using text/plain CORS simple request (no preflight OPTIONS block in browsers)
-async function callAppsScriptDirect(webhookUrl, payload) {
-  const url = (webhookUrl || '').trim();
+async function callAppsScriptDirect(webhookUrl, payload, overrideToken = '') {
+  const secrets = isVaultUnlocked() ? getInMemorySecrets() : { webhookUrl: '', apiToken: '' };
+  const url = (webhookUrl || secrets.webhookUrl || '').trim();
   if (!url) throw new Error('URL Web App Google Apps Script belum diisi.');
+  const authToken = String(overrideToken || secrets.apiToken || '').trim();
 
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      ...payload,
+      auth_token: authToken
+    }),
     redirect: 'follow'
   });
   const text = await res.text();
@@ -306,6 +322,9 @@ async function callAppsScriptDirect(webhookUrl, payload) {
     throw new Error(`Respon Apps Script tidak valid (HTTP ${res.status}). Pastikan akses Web App diset "Siapa saja" (Anyone).`);
   }
   if (!parsed.ok) {
+    if (parsed.code === 'UNAUTHORIZED') {
+      throw new Error('Akses ditolak Google Apps Script: Token Rahasia belum cocok dengan Code.gs. Perbarui Code.gs & Deploy versi baru dari menu Pengaturan.');
+    }
     throw new Error(parsed.error || 'Google Apps Script mengembalikan kegagalan.');
   }
   return parsed;
@@ -477,6 +496,14 @@ function triggerCloudAutoSync() {
 let initialHydratePromise = null;
 let sessionHydrated = false;
 let lastPullAt = 0;
+
+export function resetSessionHydration() {
+  initialHydratePromise = null;
+  sessionHydrated = false;
+  lastPullAt = 0;
+  autoSyncRunning = false;
+  autoSyncQueued = false;
+}
 
 function hasUnsyncedLocalChanges(state) {
   return Boolean(state?.dirtyLocal) || (state?.transactions || []).some((tx) => tx.sync_status === 'pending');
@@ -794,6 +821,7 @@ export const cloudApi = {
     state.accounts.push(account);
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       account,
       accounts: state.accounts,
@@ -851,6 +879,7 @@ export const cloudApi = {
 
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       createdCount,
       accounts: state.accounts,
@@ -879,6 +908,7 @@ export const cloudApi = {
     };
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       account: state.accounts[idx],
       accounts: state.accounts,
@@ -892,6 +922,7 @@ export const cloudApi = {
     state.accounts = state.accounts.filter((a) => a.id !== id);
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       deletedId: id,
       accounts: state.accounts,
@@ -980,6 +1011,7 @@ export const cloudApi = {
 
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
 
     return {
       transaction: enrichTransactions(state, [tx])[0],
@@ -1050,6 +1082,7 @@ export const cloudApi = {
 
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       ok: true,
       importedCount,
@@ -1097,6 +1130,7 @@ export const cloudApi = {
 
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
 
     return {
       transaction: enrichTransactions(state, [updated])[0],
@@ -1112,6 +1146,7 @@ export const cloudApi = {
     state.transactions = state.transactions.filter((t) => t.id !== id);
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       deletedId: id,
       dailyBudget: computeDailyBudgetStatus(state)
@@ -1203,6 +1238,7 @@ export const cloudApi = {
 
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       ok: true,
       deletedCount,
@@ -1295,6 +1331,7 @@ export const cloudApi = {
     }
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return { budget: saved };
   },
 
@@ -1303,6 +1340,7 @@ export const cloudApi = {
     state.budgets = state.budgets.filter((b) => b.id !== id);
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return { deletedId: id };
   },
 
@@ -1370,6 +1408,7 @@ export const cloudApi = {
     state.goals.unshift(goal);
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return { goal };
   },
 
@@ -1398,6 +1437,7 @@ export const cloudApi = {
     };
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return { goal: state.goals[idx] };
   },
 
@@ -1427,6 +1467,7 @@ export const cloudApi = {
     applyTransactionBalance(state, tx, 1);
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return { goal, transaction: tx };
   },
 
@@ -1435,6 +1476,7 @@ export const cloudApi = {
     state.goals = state.goals.filter((g) => g.id !== id);
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return { deletedId: id };
   },
 
@@ -1495,6 +1537,7 @@ export const cloudApi = {
     state.bills = [bill, ...(state.bills || [])];
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return { bill };
   },
 
@@ -1547,6 +1590,7 @@ export const cloudApi = {
 
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return { bill: state.bills[idx], transaction: tx };
   },
 
@@ -1555,6 +1599,7 @@ export const cloudApi = {
     state.bills = (state.bills || []).filter((b) => b.id !== id);
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return { deletedId: id };
   },
 
@@ -1837,8 +1882,13 @@ export const cloudApi = {
 
   async getSettings() {
     const state = loadState();
+    const secrets = getInMemorySecrets();
     return {
-      settings: state.settings,
+      settings: {
+        ...state.settings,
+        sheets_webhook_url: secrets.webhookUrl || state.settings.sheets_webhook_url || '',
+        sheets_api_token_configured: Boolean(secrets.apiToken)
+      },
       dailyBudget: computeDailyBudgetStatus(state),
       alarms: state.alarms.slice(0, 20)
     };
@@ -1846,28 +1896,56 @@ export const cloudApi = {
 
   async updateSettings(body) {
     const state = loadState();
+    const cleanBody = { ...(body || {}) };
+    const secretPatch = {};
+    if (cleanBody.sheets_webhook_url !== undefined) {
+      secretPatch.webhookUrl = String(cleanBody.sheets_webhook_url || '').trim();
+    }
+    if (cleanBody.sheets_api_token !== undefined) {
+      const nextToken = String(cleanBody.sheets_api_token || '').trim();
+      if (nextToken) {
+        secretPatch.apiToken = nextToken;
+      }
+      delete cleanBody.sheets_api_token;
+    }
+    delete cleanBody.sheets_api_token_configured;
+
+    if (Object.keys(secretPatch).length > 0) {
+      await updateVaultSecrets(secretPatch);
+    }
+
     state.settings = {
       ...state.settings,
-      ...body
+      ...cleanBody
     };
     saveState(state);
+    await flushVaultWrites();
     triggerCloudAutoSync();
+    await flushVaultWrites();
+    const secrets = getInMemorySecrets();
     return {
-      settings: state.settings,
+      settings: {
+        ...state.settings,
+        sheets_webhook_url: secrets.webhookUrl || state.settings.sheets_webhook_url || '',
+        sheets_api_token_configured: Boolean(secrets.apiToken)
+      },
       dailyBudget: computeDailyBudgetStatus(state)
     };
   },
 
   async getAppsScript() {
+    const secrets = isVaultUnlocked() ? getInMemorySecrets() : { apiToken: '' };
     return {
-      script: RUMY_APPS_SCRIPT_V2
+      script: buildAppsScriptWithToken(secrets.apiToken)
     };
   },
 
   async testSheets(override = {}) {
     const state = loadState();
-    const url = override.sheets_webhook_url || state.settings.sheets_webhook_url;
-    const res = await callAppsScriptDirect(url, { action: 'ping' });
+    const secrets = getInMemorySecrets();
+    const url = override.sheets_webhook_url || secrets.webhookUrl || state.settings.sheets_webhook_url;
+    const tok = override.sheets_api_token || secrets.apiToken;
+    const res = await callAppsScriptDirect(url, { action: 'ping' }, tok);
     return {
       ok: true,
       spreadsheetName: res.spreadsheetName || 'Google Spreadsheet',
@@ -1898,6 +1976,7 @@ export const cloudApi = {
       latestState.settings.sheets_last_error = '';
       lastPullAt = Date.now();
       saveState(latestState);
+      await flushVaultWrites();
       return {
         ok: true,
         syncedAt,
@@ -1914,6 +1993,7 @@ export const cloudApi = {
       const latestState = loadState();
       latestState.settings.sheets_last_error = err?.message || 'Sinkronisasi gagal.';
       saveState(latestState);
+      await flushVaultWrites();
       throw err;
     }
   },
@@ -2091,10 +2171,11 @@ export const cloudApi = {
             remoteMap[k] = String(v ?? '');
           }
         }
+        const activeSecrets = getInMemorySecrets();
         state.settings = {
           ...state.settings,
           ...remoteMap,
-          sheets_webhook_url: state.settings.sheets_webhook_url || DEFAULT_WEBHOOK_URL,
+          sheets_webhook_url: activeSecrets.webhookUrl || state.settings.sheets_webhook_url || '',
           sheets_mode: state.settings.sheets_mode || 'apps_script'
         };
         hasSettingsSnapshot = true;
@@ -2128,10 +2209,11 @@ export const cloudApi = {
           if (!hasSettingsSnapshot) {
             try {
               const remoteSettings = JSON.parse(String(r[4] || '{}'));
+              const activeSecrets = getInMemorySecrets();
               state.settings = {
                 ...state.settings,
                 ...remoteSettings,
-                sheets_webhook_url: state.settings.sheets_webhook_url || DEFAULT_WEBHOOK_URL,
+                sheets_webhook_url: activeSecrets.webhookUrl || state.settings.sheets_webhook_url || '',
                 sheets_mode: state.settings.sheets_mode || 'apps_script'
               };
               hasSettingsSnapshot = true;
@@ -2184,6 +2266,7 @@ export const cloudApi = {
     state.settings.sheets_last_sync = syncedAt;
     state.settings.sheets_last_error = '';
     saveState(state);
+    await flushVaultWrites();
 
     if (needsBackfillPush) {
       await cloudApi.syncSheets();
@@ -2209,6 +2292,7 @@ export const cloudApi = {
     state.settings.daily_alarm_muted_date = getTodayDate();
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       settings: state.settings,
       dailyBudget: computeDailyBudgetStatus(state)
@@ -2220,6 +2304,7 @@ export const cloudApi = {
     state.settings.daily_alarm_muted_date = '';
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       settings: state.settings,
       dailyBudget: computeDailyBudgetStatus(state)
@@ -2283,6 +2368,7 @@ export const cloudApi = {
     state.settings.demo_mode = true;
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       ok: true,
       settings: state.settings,
@@ -2299,6 +2385,7 @@ export const cloudApi = {
     state.settings.demo_mode = false;
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       ok: true,
       settings: state.settings,
@@ -2318,6 +2405,7 @@ export const cloudApi = {
     state.settings.demo_mode = false;
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       ok: true,
       settings: state.settings,
@@ -2330,6 +2418,7 @@ export const cloudApi = {
     const result = reconcilePartnerDataInternal(state);
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       ok: true,
       ...result,
@@ -2363,6 +2452,7 @@ export const cloudApi = {
     acc.updated_at = now;
     saveState(state);
     triggerCloudAutoSync();
+    await flushVaultWrites();
     return {
       ok: true,
       account: acc,

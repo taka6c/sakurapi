@@ -45,12 +45,38 @@ const SHEET_SCHEMAS = {
   }
 };
 
+const FALLBACK_ACCESS_KEY = '__RUMY_ACCESS_KEY__';
+
+function getConfiguredAccessKey() {
+  try {
+    const propKey = PropertiesService.getScriptProperties().getProperty('RUMY_ACCESS_KEY');
+    if (propKey && String(propKey).trim()) return String(propKey).trim();
+  } catch {
+    // ignore ScriptProperties lookup error
+  }
+  if (FALLBACK_ACCESS_KEY && FALLBACK_ACCESS_KEY !== '__RUMY_ACCESS_KEY__') {
+    return String(FALLBACK_ACCESS_KEY).trim();
+  }
+  return '';
+}
+
+function isTokenAuthorized(provided) {
+  const expected = getConfiguredAccessKey();
+  if (!expected) return false;
+  const a = String(provided || '');
+  if (a.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 function doGet() {
   return jsonResponse({
     ok: true,
     app: 'SakuRapi Google Sheets Connector',
-    tabs: Object.keys(SHEET_SCHEMAS),
-    timestamp: new Date().toISOString()
+    protected: true
   });
 }
 
@@ -58,6 +84,13 @@ function doPost(e) {
   try {
     const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     const payload = JSON.parse(raw);
+    if (!isTokenAuthorized(payload.auth_token)) {
+      return jsonResponse({
+        ok: false,
+        code: 'UNAUTHORIZED',
+        error: 'Akses ditolak: Token Rahasia tidak cocok atau belum dipasang di Code.gs.'
+      });
+    }
     const action = payload.action || 'ping';
     const ss = SpreadsheetApp.getActiveSpreadsheet();
 

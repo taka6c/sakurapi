@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  exportTransactionsToCsv,
   formatAccountOptionLabel,
   formatDateIndo,
   formatRp,
@@ -30,37 +31,7 @@ export default function TransactionsPage({
   const accountGroups = useMemo(() => groupAccountsByOwner(accounts, settings), [accounts, settings]);
 
   function handleDownloadCsv() {
-    const header = ['Tanggal', 'Waktu', 'Tipe', 'Kategori', 'Nominal (Rp)', 'Dompet', 'Dompet Tujuan', 'Target Tabungan', 'Catatan', 'Status Sync'];
-    const escapeCell = (v) => {
-      let s = String(v ?? '');
-      // Prevent CSV formula injection (=, +, -, @, tab, CR)
-      if (/^[=+\-@\t\r]/.test(s)) {
-        s = `'${s}`;
-      }
-      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const lines = [header.map(escapeCell).join(',')];
-    for (const tx of transactions) {
-      lines.push([
-        tx.occurred_date,
-        tx.occurred_at,
-        tx.type,
-        tx.category,
-        Number(tx.amount),
-        tx.account_name || '',
-        tx.to_account_name || '',
-        tx.goal_name || '',
-        tx.note || '',
-        tx.sync_status
-      ].map(escapeCell).join(','));
-    }
-    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'rumy-wallet-transaksi.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    exportTransactionsToCsv(transactions, 'rumy-wallet-transaksi.csv');
   }
 
   const filtered = useMemo(() => {

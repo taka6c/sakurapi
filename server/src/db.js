@@ -132,6 +132,7 @@ const DEFAULT_SETTINGS = {
   daily_alarm_muted_date: '',
   sheets_mode: process.env.SHEETS_MODE || 'none',
   sheets_webhook_url: process.env.SHEETS_WEBHOOK_URL || '',
+  sheets_api_token: process.env.SHEETS_API_TOKEN || '',
   sheets_spreadsheet_id: process.env.SHEETS_SPREADSHEET_ID || '',
   sheets_service_email: process.env.SHEETS_SERVICE_EMAIL || '',
   sheets_private_key: process.env.SHEETS_PRIVATE_KEY || '',

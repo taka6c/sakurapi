@@ -358,3 +358,36 @@ export const GOAL_ICONS = [
   { value: 'education', label: 'Pendidikan' },
   { value: 'savings', label: 'Tabungan Umum' }
 ];
+
+export function exportTransactionsToCsv(transactions = [], filename = 'rumy-wallet-transaksi.csv') {
+  const header = ['Tanggal', 'Waktu', 'Tipe', 'Kategori', 'Nominal (Rp)', 'Dompet', 'Dompet Tujuan', 'Target Tabungan', 'Catatan', 'Status Sync'];
+  const escapeCell = (v) => {
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) {
+      s = `'${s}`;
+    }
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [header.map(escapeCell).join(',')];
+  for (const tx of transactions) {
+    lines.push([
+      tx.occurred_date,
+      tx.occurred_at,
+      tx.type,
+      tx.category,
+      Number(tx.amount),
+      tx.account_name || '',
+      tx.to_account_name || '',
+      tx.goal_name || '',
+      tx.note || '',
+      tx.sync_status
+    ].map(escapeCell).join(','));
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}

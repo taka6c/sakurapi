@@ -1,6 +1,12 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { api } from './lib/api.js';
+import {
+  extractPairingTokenFromHash,
+  isVaultUnlocked,
+  lockVault
+} from './lib/securityVault.js';
+import { resetSessionHydration } from './lib/cloudStore.js';
 import { formatRp, getCurrentMonth } from './lib/formatters.js';
 import {
   notifyBrowserAlarm,
@@ -10,6 +16,7 @@ import {
   unlockAudio
 } from './lib/alarmAudio.js';
 import AppShell from './components/AppShell.jsx';
+import SecurityGate from './components/SecurityGate.jsx';
 import { ErrorState, LoadingState, Modal } from './components/StateViews.jsx';
 import QuickLogModal from './components/QuickLogModal.jsx';
 import AccountModal from './components/AccountModal.jsx';
@@ -24,7 +31,12 @@ import TransactionsPage from './pages/TransactionsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import { CloseIcon } from './components/Icons.jsx';
 
+const IDLE_LOCK_MS = 15 * 60 * 1000;
+
 export default function App() {
+  const [unlocked, setUnlocked] = useState(() => isVaultUnlocked());
+  const [pairToken, setPairToken] = useState(() => extractPairingTokenFromHash());
+  const [lockMessage, setLockMessage] = useState('');
   const [activeTab, setActiveTab] = useState('wallet');
   const [month, setMonth] = useState(getCurrentMonth());
   const [insightsFilter, setInsightsFilter] = useState(() => ({
@@ -83,7 +95,34 @@ export default function App() {
     localStorage.setItem('sakurapi_hide', String(hideBalances));
   }, [hideBalances]);
 
+  const handleLockNow = useCallback((reason = '') => {
+    stopAlarmSound();
+    lockVault();
+    resetSessionHydration();
+    setAccounts([]);
+    setAccountSummary({ totalAssets: 0, totalLiabilities: 0, netWorth: 0 });
+    setTransactions([]);
+    setBudgetData(null);
+    setGoalsData(null);
+    setBillsData(null);
+    setInsightsData(null);
+    setSettings({});
+    setDailyBudget(null);
+    setAlarms([]);
+    setHistoryAccount(null);
+    setQuickLogState({ open: false, type: 'expense', editingTx: null });
+    setAccountModalState({ open: false, editingAccount: null, defaultOwner: '' });
+    setImportModalOpen(false);
+    setAlarmModalOpen(false);
+    setResetModalOpen(false);
+    setLoading(true);
+    setLoadError('');
+    setLockMessage(reason || '');
+    setUnlocked(false);
+  }, []);
+
   const refreshAll = useCallback(async (targetMonth = month, targetInsights = insightsFilter) => {
+    if (!isVaultUnlocked()) return;
     try {
       const [accRes, txRes, budRes, goalRes, billRes, insRes, setRes] = await Promise.all([
         api.getAccounts(),
@@ -107,21 +146,51 @@ export default function App() {
       setAlarms(setRes.alarms || []);
       setLoadError('');
     } catch (err) {
+      if (err?.message === 'VAULT_LOCKED') {
+        handleLockNow();
+        return;
+      }
       setLoadError(err?.message || 'Tidak dapat terhubung ke server RUMY WALLET.');
     } finally {
       setLoading(false);
     }
-  }, [month, insightsFilter]);
+  }, [month, insightsFilter, handleLockNow]);
 
   useEffect(() => {
+    if (!unlocked) return;
+    setLoading(true);
     refreshAll(month, insightsFilter);
-  }, [month, insightsFilter, refreshAll]);
+  }, [unlocked, month, insightsFilter, refreshAll]);
+
+  // 15-minute idle auto-lock when unlocked
+  const idleTimerRef = useRef(null);
+  useEffect(() => {
+    if (!unlocked) return undefined;
+    const resetIdleTimer = () => {
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = setTimeout(() => {
+        handleLockNow('Aplikasi dikunci otomatis setelah 15 menit tidak ada aktivitas.');
+      }, IDLE_LOCK_MS);
+    };
+    resetIdleTimer();
+    const events = ['pointerdown', 'keydown', 'touchstart', 'scroll'];
+    for (const ev of events) {
+      window.addEventListener(ev, resetIdleTimer, { passive: true });
+    }
+    return () => {
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+      for (const ev of events) {
+        window.removeEventListener(ev, resetIdleTimer);
+      }
+    };
+  }, [unlocked, handleLockNow]);
 
   // Auto-sync across devices (Android / iPhone / PC / Mac) on tab focus & every 30s
   useEffect(() => {
+    if (!unlocked) return undefined;
     let active = true;
     async function backgroundPull() {
-      if (document.visibilityState !== 'visible') return;
+      if (!isVaultUnlocked() || document.visibilityState !== 'visible') return;
       try {
         const res = await api.pullSheets({ force: false });
         if (active && res && !res.skipped) {
@@ -145,7 +214,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       clearInterval(intervalId);
     };
-  }, [month, insightsFilter, refreshAll]);
+  }, [unlocked, month, insightsFilter, refreshAll]);
 
   function handleOpenQuickLog(type = 'expense') {
     setQuickLogState({ open: true, type, editingTx: null });
@@ -427,6 +496,22 @@ export default function App() {
     }
   }
 
+  if (!unlocked) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <SecurityGate
+          pairToken={pairToken}
+          lockMessage={lockMessage}
+          onClearPairToken={() => setPairToken('')}
+          onUnlocked={() => {
+            setLockMessage('');
+            setUnlocked(true);
+          }}
+        />
+      </MotionConfig>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
@@ -437,6 +522,7 @@ export default function App() {
         settings={settings}
         onClearDemo={handleClearDemo}
         onSyncNow={handleSyncNow}
+        onLockNow={() => handleLockNow('Aplikasi dikunci secara manual.')}
         syncing={syncing}
       >
         {loading ? (
@@ -519,6 +605,7 @@ export default function App() {
               {activeTab === 'settings' && (
                 <SettingsPage
                   settings={settings}
+                  transactions={transactions}
                   alarms={alarms}
                   onSaveSettings={handleSaveSettings}
                   onAddCustomCategory={handleAddCustomCategory}

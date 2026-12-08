@@ -4,7 +4,8 @@ import {
   PlusIcon,
   BellAlarmIcon,
   SyncIcon,
-  WalletIcon
+  WalletIcon,
+  LockIcon
 } from './Icons.jsx';
 
 export default function AppShell({
@@ -15,6 +16,7 @@ export default function AppShell({
   settings,
   onClearDemo,
   onSyncNow,
+  onLockNow,
   syncing,
   children
 }) {
@@ -131,6 +133,24 @@ export default function AppShell({
               <PlusIcon size={14} />
               <span>Catat</span>
             </button>
+
+            {onLockNow && (
+              <button
+                type="button"
+                onClick={onLockNow}
+                aria-label="Kunci aplikasi sekarang"
+                title="Kunci aplikasi sekarang"
+                className="min-h-9 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)'
+                }}
+              >
+                <LockIcon size={14} />
+                <span className="hidden md:inline">Kunci</span>
+              </button>
+            )}
           </div>
         </div>
       </header>

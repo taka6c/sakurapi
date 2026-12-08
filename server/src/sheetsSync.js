@@ -184,18 +184,23 @@ export function buildDatasetsFromDb() {
   };
 }
 
-async function callAppsScript(webhookUrl, payload) {
+async function callAppsScript(webhookUrl, payload, overrideToken = '') {
   const url = (webhookUrl || '').trim();
   if (!url) {
     throw new Error('URL Web App Google Apps Script belum diisi.');
   }
+  const settings = getSettingsMap();
+  const authToken = String(overrideToken || settings.sheets_api_token || '').trim();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        auth_token: authToken
+      }),
       redirect: 'follow',
       signal: controller.signal
     });
@@ -291,7 +296,7 @@ export async function testSheetsConnection(override = {}) {
     return { ok: false, message: 'Mode sinkronisasi Google Spreadsheet belum diaktifkan.' };
   }
   if (mode === 'apps_script') {
-    const res = await callAppsScript(webhookUrl, { action: 'ping' });
+    const res = await callAppsScript(webhookUrl, { action: 'ping' }, override.sheets_api_token || '');
     return {
       ok: true,
       spreadsheetName: res.spreadsheetName || 'Google Spreadsheet',

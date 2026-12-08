@@ -310,3 +310,22 @@ export function CategoryBadgeGlyph({ category = '', type = 'expense' }) {
   if (lower.includes('sehat')) return <GoalGlyph name="shield" size={17} />;
   return <ArrowUpIcon size={17} />;
 }
+
+export function LockIcon({ size = 18, className = '' }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <rect x="4.5" y="10.5" width="15" height="9.5" rx="2.8" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M8 10.5V7.5C8 5.29 9.79 3.5 12 3.5C14.21 3.5 16 5.29 16 7.5V10.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+      <circle cx="12" cy="15.2" r="1.4" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function KeyIcon({ size = 18, className = '' }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <circle cx="8" cy="14" r="4" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M11 11.5L19 3.5M16 6.5L18.5 9M14 8.5L16 10.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

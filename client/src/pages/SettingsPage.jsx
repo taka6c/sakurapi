@@ -5,10 +5,18 @@ import {
   DEFAULT_WALLET_OWNERS,
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
+  exportTransactionsToCsv,
   formatRp,
   getWalletOwners
 } from '../lib/formatters.js';
-import { BellAlarmIcon, CheckIcon, CloseIcon, CopyIcon, DownloadIcon, PlusIcon, SyncIcon } from '../components/Icons.jsx';
+import {
+  changeVaultPassphrase,
+  createEncryptedPairingLink,
+  generateRandomAccessToken,
+  getInMemorySecrets,
+  isVaultUnlocked
+} from '../lib/securityVault.js';
+import { BellAlarmIcon, CheckIcon, CloseIcon, CopyIcon, DownloadIcon, KeyIcon, LockIcon, PlusIcon, SyncIcon } from '../components/Icons.jsx';
 
 const QUICK_CUSTOM_PRESETS = [
   'Cicilan Motor Leasing',
@@ -22,6 +30,7 @@ const QUICK_CUSTOM_PRESETS = [
 
 export default function SettingsPage({
   settings,
+  transactions = [],
   alarms = [],
   onSaveSettings,
   onAddCustomCategory,
@@ -59,6 +68,19 @@ export default function SettingsPage({
   const [appsScriptCode, setAppsScriptCode] = useState('');
   const [showScript, setShowScript] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // Security & Pairing controls
+  const [apiTokenInput, setApiTokenInput] = useState(() => (isVaultUnlocked() ? getInMemorySecrets().apiToken : ''));
+  const [showApiToken, setShowApiToken] = useState(false);
+  const [savingToken, setSavingToken] = useState(false);
+  const [pairPassphrase, setPairPassphrase] = useState('');
+  const [pairingLink, setPairingLink] = useState('');
+  const [copiedPairing, setCopiedPairing] = useState(false);
+  const [oldPassInput, setOldPassInput] = useState('');
+  const [newPassInput, setNewPassInput] = useState('');
+  const [confirmNewPassInput, setConfirmNewPassInput] = useState('');
+  const [changingPass, setChangingPass] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [savingDaily, setSavingDaily] = useState(false);
   const formDirtyRef = useRef(false);
@@ -152,30 +174,100 @@ export default function SettingsPage({
     }
   }
 
+  async function handleSaveSecurityToken() {
+    const clean = apiTokenInput.trim();
+    if (!clean) {
+      onNotify('Token Rahasia Apps Script tidak boleh kosong.', 'error');
+      return;
+    }
+    setSavingToken(true);
+    try {
+      await onSaveSettings({
+        sheets_webhook_url: webhookUrl.trim(),
+        sheets_api_token: clean
+      });
+      const res = await api.getAppsScript();
+      setAppsScriptCode(res.script || '');
+      onNotify('Token Rahasia disimpan & disuntikkan ke template Code.gs. Jangan lupa Deploy versi baru di Apps Script.', 'success');
+    } catch (err) {
+      onNotify(err?.message || 'Gagal menyimpan Token Rahasia.', 'error');
+    } finally {
+      setSavingToken(false);
+    }
+  }
+
+  async function handleGeneratePairingLink() {
+    if (!webhookUrl.trim()) {
+      onNotify('Isi URL Web App Google Apps Script terlebih dahulu sebelum membuat link pairing.', 'error');
+      return;
+    }
+    const cleanToken = apiTokenInput.trim();
+    if (!cleanToken) {
+      onNotify('Token Rahasia wajib diisi sebelum membuat link pairing.', 'error');
+      return;
+    }
+    if (pairPassphrase.length < 4) {
+      onNotify('Masukkan Passphrase minimal 4 karakter untuk mengenkripsi link pairing.', 'error');
+      return;
+    }
+    try {
+      const link = await createEncryptedPairingLink({
+        passphrase: pairPassphrase,
+        webhookUrl: webhookUrl.trim(),
+        apiToken: cleanToken
+      });
+      setPairingLink(link);
+      await navigator.clipboard.writeText(link);
+      setCopiedPairing(true);
+      setTimeout(() => setCopiedPairing(false), 2500);
+      onNotify('Link Pairing terenkripsi disalin! Buka link ini di HP/PC lain lalu masukkan Passphrase.', 'success');
+    } catch (err) {
+      onNotify(err?.message || 'Gagal membuat link pairing.', 'error');
+    }
+  }
+
+  async function handleChangePassphrase() {
+    if (!oldPassInput || newPassInput.length < 4) {
+      onNotify('Masukkan Passphrase lama dan Passphrase baru minimal 4 karakter.', 'error');
+      return;
+    }
+    if (newPassInput !== confirmNewPassInput) {
+      onNotify('Konfirmasi Passphrase baru tidak cocok.', 'error');
+      return;
+    }
+    setChangingPass(true);
+    try {
+      await changeVaultPassphrase(oldPassInput, newPassInput);
+      setOldPassInput('');
+      setNewPassInput('');
+      setConfirmNewPassInput('');
+      onNotify('Passphrase brankas lokal berhasil diperbarui.', 'success');
+    } catch (err) {
+      onNotify(err?.message || 'Gagal mengubah Passphrase.', 'error');
+    } finally {
+      setChangingPass(false);
+    }
+  }
+
   async function handleShowAppsScript() {
-    if (!appsScriptCode) {
-      try {
-        const res = await api.getAppsScript();
-        setAppsScriptCode(res.script || '');
-      } catch (err) {
-        onNotify(err?.message || 'Gagal memuat kode Code.gs.', 'error');
-        return;
-      }
+    try {
+      const res = await api.getAppsScript();
+      setAppsScriptCode(res.script || '');
+    } catch (err) {
+      onNotify(err?.message || 'Gagal memuat kode Code.gs.', 'error');
+      return;
     }
     setShowScript((s) => !s);
   }
 
   async function handleCopyScript() {
-    let scriptText = appsScriptCode;
-    if (!scriptText) {
-      const res = await api.getAppsScript();
-      scriptText = res.script || '';
-      setAppsScriptCode(scriptText);
-    }
+    const res = await api.getAppsScript();
+    const scriptText = res.script || appsScriptCode || '';
+    setAppsScriptCode(scriptText);
     await navigator.clipboard.writeText(scriptText);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-    onNotify('Kode Google Apps Script disalin ke clipboard.', 'success');
+    onNotify('Kode Google Apps Script (dengan Token Rahasia Anda) disalin ke clipboard.', 'success');
   }
 
   async function handleTestSheets() {
@@ -947,6 +1039,170 @@ export default function SettingsPage({
         </button>
       </div>
 
+      {/* Section 3B: Keamanan Brankas, Token Apps Script, & Link Pairing Perangkat */}
+      <section
+        aria-label="Keamanan brankas dan sambungkan perangkat"
+        className="rounded-3xl p-5 sm:p-6 border space-y-4"
+        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+      >
+        <div className="flex items-center gap-3">
+          <span
+            className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+            style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage-600)' }}
+          >
+            <KeyIcon size={20} />
+          </span>
+          <div>
+            <h2 className="font-display font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
+              Keamanan, Token Rahasia &amp; Pairing Perangkat (100% Gratis)
+            </h2>
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              Lindungi Google Apps Script dengan Token Rahasia dan hubungkan HP/PC lain memakai Link Pairing terenkripsi
+            </p>
+          </div>
+        </div>
+
+        {/* Access Token Control */}
+        <div className="rounded-2xl p-4 border space-y-3" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="sec-api-token" className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+              Token Rahasia Apps Script (auth_token)
+            </label>
+            <div className="flex items-center gap-3 text-xs">
+              <button
+                type="button"
+                onClick={() => setShowApiToken((v) => !v)}
+                className="font-semibold"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {showApiToken ? 'Sembunyikan' : 'Tampilkan'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setApiTokenInput(generateRandomAccessToken(24))}
+                className="font-bold"
+                style={{ color: 'var(--sage-600)' }}
+              >
+                Acak Token Baru
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input
+              id="sec-api-token"
+              type={showApiToken ? 'text' : 'password'}
+              value={apiTokenInput}
+              onChange={(e) => setApiTokenInput(e.target.value)}
+              placeholder="Masukkan atau acak Token Rahasia..."
+              className="flex-1 min-w-[220px] min-h-11 px-3.5 rounded-xl border text-xs font-mono"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+            <button
+              type="button"
+              disabled={savingToken}
+              onClick={handleSaveSecurityToken}
+              className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-60"
+              style={{ backgroundColor: 'var(--sage-btn)' }}
+            >
+              {savingToken ? 'Menyimpan...' : 'Simpan Token'}
+            </button>
+          </div>
+          <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            Setelah menyimpan Token baru, klik <strong>Salin Kode Apps Script v2</strong> di atas dan pilih <strong>Deploy -&gt; New deployment</strong> di Google Apps Script agar endpoint lama mati.
+          </p>
+        </div>
+
+        {/* Encrypted Cross-Device Pairing */}
+        <div className="rounded-2xl p-4 border space-y-3" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}>
+          <div>
+            <p className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+              Buat Link Pairing Terenkripsi untuk Android / iPhone / PC Lain
+            </p>
+            <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+              URL Spreadsheet &amp; Token Rahasia akan dikunci dengan AES-GCM-256 ke dalam URL `#pair=...` agar bisa dikirim aman tanpa membocorkan URL Anda.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="password"
+              aria-label="Passphrase untuk enkripsi link pairing"
+              placeholder="Masukkan Passphrase untuk mengunci Link Pairing..."
+              value={pairPassphrase}
+              onChange={(e) => setPairPassphrase(e.target.value)}
+              className="flex-1 min-w-[220px] min-h-11 px-3.5 rounded-xl border text-xs font-medium"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+            <button
+              type="button"
+              onClick={handleGeneratePairingLink}
+              className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5"
+              style={{ backgroundColor: 'var(--sage-btn)' }}
+            >
+              {copiedPairing ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+              <span>{copiedPairing ? 'Link Pairing Tersalin' : 'Buat & Salin Link Pairing'}</span>
+            </button>
+          </div>
+          {pairingLink && (
+            <input
+              type="text"
+              readOnly
+              value={pairingLink}
+              onFocus={(e) => e.target.select()}
+              aria-label="Hasil Link Pairing terenkripsi"
+              className="w-full min-h-10 px-3 rounded-xl border text-[11px] font-mono"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+            />
+          )}
+        </div>
+
+        {/* Change Vault Passphrase */}
+        <div className="rounded-2xl p-4 border space-y-3" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}>
+          <div className="flex items-center gap-2">
+            <LockIcon size={15} className="text-emerald-400" />
+            <p className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+              Ubah Passphrase / PIN Brankas Perangkat Ini
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input
+              type="password"
+              placeholder="Passphrase saat ini"
+              value={oldPassInput}
+              onChange={(e) => setOldPassInput(e.target.value)}
+              className="min-h-11 px-3 rounded-xl border text-xs"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+            <input
+              type="password"
+              placeholder="Passphrase baru (min 4)"
+              value={newPassInput}
+              onChange={(e) => setNewPassInput(e.target.value)}
+              className="min-h-11 px-3 rounded-xl border text-xs"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+            <input
+              type="password"
+              placeholder="Ulangi Passphrase baru"
+              value={confirmNewPassInput}
+              onChange={(e) => setConfirmNewPassInput(e.target.value)}
+              className="min-h-11 px-3 rounded-xl border text-xs"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={changingPass}
+              onClick={handleChangePassphrase}
+              className="min-h-10 px-4 py-1.5 rounded-xl text-xs font-bold border disabled:opacity-60"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            >
+              {changingPass ? 'Memproses...' : 'Perbarui Passphrase'}
+            </button>
+          </div>
+        </div>
+      </section>
+
       {/* Section 4: Data, Simulasi & Install di Android / iPhone / PC */}
       <section
         aria-label="Manajemen data dan pemasangan perangkat"
@@ -987,15 +1243,18 @@ export default function SettingsPage({
           >
             Reset Semua Data
           </button>
-          <a
-            href="/api/settings/export/csv"
-            download="sakurapi-transaksi.csv"
+          <button
+            type="button"
+            onClick={() => {
+              exportTransactionsToCsv(transactions, 'rumy-wallet-transaksi.csv');
+              onNotify(`Berhasil mengekspor ${transactions.length} transaksi ke file CSV.`, 'success');
+            }}
             className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5"
             style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
           >
             <DownloadIcon size={15} />
             <span>Ekspor Semua Transaksi (.csv)</span>
-          </a>
+          </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs" style={{ color: 'var(--text-secondary)' }}>

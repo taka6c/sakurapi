@@ -42,6 +42,7 @@ function buildPublicSettings() {
     daily_alarm_muted_date: s.daily_alarm_muted_date || '',
     sheets_mode: s.sheets_mode || 'none',
     sheets_webhook_url: s.sheets_webhook_url || '',
+    sheets_api_token_configured: Boolean(s.sheets_api_token && s.sheets_api_token.trim()),
     sheets_spreadsheet_id: s.sheets_spreadsheet_id || '',
     sheets_service_email: s.sheets_service_email || '',
     sheets_private_key_configured: Boolean(s.sheets_private_key && s.sheets_private_key.trim()),
@@ -69,8 +70,8 @@ router.put('/', (req, res, next) => {
     const parsed = settingsUpdateSchema.parse(req.body);
     for (const [key, value] of Object.entries(parsed)) {
       if (value === undefined) continue;
-      if (key === 'sheets_private_key' && String(value).trim() === '') {
-        continue; // keep existing private key unless explicitly replaced
+      if ((key === 'sheets_private_key' || key === 'sheets_api_token') && String(value).trim() === '') {
+        continue; // keep existing secret unless explicitly replaced
       }
       if (Array.isArray(value)) {
         setSetting(key, JSON.stringify(value));

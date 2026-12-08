@@ -90,6 +90,7 @@ export const settingsUpdateSchema = z.object({
   daily_alarm_volume: z.coerce.number().min(0).max(1).optional(),
   sheets_mode: z.enum(['none', 'apps_script', 'sheets_api']).optional(),
   sheets_webhook_url: z.string().trim().max(500).optional(),
+  sheets_api_token: z.string().trim().max(256).optional(),
   sheets_spreadsheet_id: z.string().trim().max(200).optional(),
   sheets_service_email: z.string().trim().max(200).optional(),
   sheets_private_key: z.string().max(10000).optional(),

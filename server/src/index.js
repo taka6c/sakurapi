@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,8 +30,41 @@ app.use((_req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
   next();
 });
-app.use(cors());
+const allowedOrigins = String(process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+function isOriginAllowed(origin) {
+  if (!origin) return true; // same-origin / server-to-server / curl
+  if (allowedOrigins.length > 0) {
+    return allowedOrigins.includes('*') || allowedOrigins.includes(origin);
+  }
+  return /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/i.test(origin);
+}
+
+app.use(cors({
+  origin(origin, callback) {
+    if (isOriginAllowed(origin)) return callback(null, true);
+    return callback(new Error('Origin tidak diizinkan oleh kebijakan CORS.'));
+  }
+}));
 app.use(express.json({ limit: '1mb' }));
+
+// Optional Bearer / x-rumy-token API authentication when API_ACCESS_TOKEN env is configured
+const serverApiToken = String(process.env.API_ACCESS_TOKEN || '').trim();
+app.use('/api', (req, res, next) => {
+  if (!serverApiToken || req.path === '/health') return next();
+  const authHeader = String(req.headers.authorization || '');
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const provided = bearer || String(req.headers['x-rumy-token'] || '').trim();
+  const a = Buffer.from(provided);
+  const b = Buffer.from(serverApiToken);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'Akses API ditolak: token autentikasi server tidak valid.' });
+  }
+  next();
+});
 
 // Lightweight per-IP rate limiter for API routes (180 requests / minute)
 const rateMap = new Map();

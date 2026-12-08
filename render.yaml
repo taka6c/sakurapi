@@ -14,4 +14,10 @@ services:
       - key: SHEETS_MODE
         value: apps_script
       - key: SHEETS_WEBHOOK_URL
-        value: https://script.google.com/macros/s/AKfycbztVpi8Nkuno8XxYD69qizp3hEInTxvMbLe_l7G8rBGYnS6cxANu2fyEueFgYXVEQa7kg/exec
+        sync: false
+      - key: SHEETS_API_TOKEN
+        sync: false
+      - key: API_ACCESS_TOKEN
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
