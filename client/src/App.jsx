@@ -26,7 +26,7 @@ import { CloseIcon } from './components/Icons.jsx';
 
 const DailyAlarmModal = lazy(() => import('./components/DailyAlarmModal.jsx'));
 const MutationImportModal = lazy(() => import('./components/MutationImportModal.jsx'));
-const WalletHistoryModal = lazy(() => import('./components/WalletHistoryModal.jsx'));
+const WalletDetailSheet = lazy(() => import('./components/WalletDetailSheet.jsx'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'));
 
 const IDLE_LOCK_MS = 15 * 60 * 1000;
@@ -36,6 +36,7 @@ export default function App() {
   const [pairToken, setPairToken] = useState(() => extractPairingTokenFromHash());
   const [lockMessage, setLockMessage] = useState('');
   const [activeTab, setActiveTab] = useState('wallet');
+  const [activeView, setActiveView] = useState('overview');
   const [month, setMonth] = useState(getCurrentMonth());
   const [insightsFilter, setInsightsFilter] = useState(() => ({
     mode: 'month',
@@ -60,7 +61,7 @@ export default function App() {
   const [dailyBudget, setDailyBudget] = useState(null);
   const [alarms, setAlarms] = useState([]);
 
-  const [quickLogState, setQuickLogState] = useState({ open: false, type: 'expense', editingTx: null });
+  const [quickLogState, setQuickLogState] = useState({ open: false, type: 'expense', defaultAccountId: '', editingTx: null });
   const [accountModalState, setAccountModalState] = useState({ open: false, editingAccount: null, defaultOwner: '' });
   const [historyAccount, setHistoryAccount] = useState(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -250,12 +251,12 @@ export default function App() {
     };
   }, [unlocked, month, insightsFilter, refreshAll]);
 
-  function handleOpenQuickLog(type = 'expense') {
-    setQuickLogState({ open: true, type, editingTx: null });
+  function handleOpenQuickLog(type = 'expense', defaultAccountId = '') {
+    setQuickLogState({ open: true, type, defaultAccountId: typeof defaultAccountId === 'string' ? defaultAccountId : '', editingTx: null });
   }
 
   function handleEditTransaction(tx) {
-    setQuickLogState({ open: true, type: tx.type, editingTx: tx });
+    setQuickLogState({ open: true, type: tx.type, defaultAccountId: '', editingTx: tx });
   }
 
   async function handleSubmitTransaction(payload, editingId) {
@@ -577,14 +578,28 @@ export default function App() {
     );
   }
 
+  const activeHistoryAccount = historyAccount
+    ? (accounts.find((a) => a.id === historyAccount.id) || historyAccount)
+    : null;
+  const unpaidBillsCount = Array.isArray(billsData?.bills)
+    ? billsData.bills.filter((b) => !b.is_paid).length
+    : 0;
+
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
         activeTab={activeTab}
+        activeView={activeView}
         onSelectTab={setActiveTab}
+        onSelectView={setActiveView}
         onOpenQuickLog={handleOpenQuickLog}
+        onOpenImport={() => setImportModalOpen(true)}
+        onAddAccount={() => setAccountModalState({ open: true, editingAccount: null, defaultOwner: '' })}
+        onSetupCoupleWallets={handleSetupCoupleWallets}
         dailyBudget={dailyBudget}
         settings={settings}
+        transactionsCount={transactions.length}
+        unpaidBillsCount={unpaidBillsCount}
         onClearDemo={handleClearDemo}
         onSyncNow={handleSyncNow}
         onLockNow={() => handleLockNow('Aplikasi dikunci secara manual.')}
@@ -599,7 +614,7 @@ export default function App() {
         ) : (
           <AnimatePresence mode="wait">
             <motion.div
-              key={activeTab}
+              key={`${activeTab}-${activeView}`}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
@@ -607,6 +622,8 @@ export default function App() {
             >
               {activeTab !== 'settings' && (
                 <WalletPage
+                  activeView={activeView}
+                  onSelectView={setActiveView}
                   accounts={accounts}
                   accountSummary={accountSummary}
                   transactions={transactions}
@@ -661,6 +678,10 @@ export default function App() {
                   onPayBill={handlePayBill}
                   onDeleteBill={handleDeleteBill}
                   onNavigate={setActiveTab}
+                  onSyncNow={handleSyncNow}
+                  syncing={syncing}
+                  isOnline={isOnline}
+                  hasPendingSync={Boolean(syncDiagnostics?.hasPendingChanges)}
                   onTestAlarm={() => handleTestAlarm()}
                   onMuteToday={handleMuteToday}
                   onUnmute={handleUnmute}
@@ -701,12 +722,13 @@ export default function App() {
       <QuickLogModal
         open={quickLogState.open}
         initialType={quickLogState.type}
+        defaultAccountId={quickLogState.defaultAccountId}
         editingTx={quickLogState.editingTx}
         accounts={accounts}
         dailyBudget={dailyBudget}
         settings={settings}
         onAddCustomCategory={handleAddCustomCategory}
-        onClose={() => setQuickLogState((s) => ({ ...s, open: false, editingTx: null }))}
+        onClose={() => setQuickLogState((s) => ({ ...s, open: false, defaultAccountId: '', editingTx: null }))}
         onSubmit={handleSubmitTransaction}
       />
 
@@ -733,18 +755,20 @@ export default function App() {
           />
         )}
 
-        {historyAccount && (
-          <WalletHistoryModal
-            account={historyAccount}
+        {activeHistoryAccount && (
+          <WalletDetailSheet
+            account={activeHistoryAccount}
             accounts={accounts}
             transactions={transactions}
+            initialMonth={month}
             hideBalances={hideBalances}
             onClose={() => setHistoryAccount(null)}
-            onEditTransaction={(tx) => {
-              setHistoryAccount(null);
-              handleEditTransaction(tx);
-            }}
+            onEditAccount={(acc) => setAccountModalState({ open: true, editingAccount: acc, defaultOwner: acc.owner || '' })}
+            onEditTransaction={(tx) => handleEditTransaction(tx)}
             onDeleteTransaction={handleDeleteTransaction}
+            onOpenTransfer={(accId) => handleOpenQuickLog('transfer', accId)}
+            onOpenAddTx={(accId) => handleOpenQuickLog('expense', accId)}
+            onOpenImport={() => setImportModalOpen(true)}
           />
         )}
 
@@ -806,7 +830,7 @@ export default function App() {
       {swUpdateReg && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl px-4 py-3 border flex items-center justify-between gap-3"
+          className="fixed bottom-24 sm:bottom-6 right-4 z-[70] max-w-sm rounded-2xl px-4 py-3 border flex items-center justify-between gap-3"
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--sage-600)',
@@ -843,7 +867,7 @@ export default function App() {
             initial={{ opacity: 0, y: -14 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
-            className="fixed top-4 right-4 z-50 max-w-sm rounded-2xl px-4 py-3 border flex items-center justify-between gap-3"
+            className="fixed top-4 right-4 z-[70] max-w-sm rounded-2xl px-4 py-3 border flex items-center justify-between gap-3"
             style={{
               backgroundColor:
                 toast.tone === 'error'

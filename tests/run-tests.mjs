@@ -348,4 +348,41 @@ globalThis.localStorage.setItem = (k, v) => {
 await assert.rejects(() => cloudApi.updateSettings({ profile_name: 'Quota Test' }), /Kuota penyimpanan browser penuh/);
 globalThis.localStorage.setItem = origSetItem;
 
+// --- 10. Card Preset Detection & Monthly Wallet Stats ---
+assert.equal(fmt.resolveCardPreset({ name: 'Jago Main', provider: 'Bank Jago', color_theme: 'bca' }), 'jago');
+assert.equal(fmt.resolveCardPreset({ name: 'BCA Prioritas Taka', provider: 'BCA', color_theme: 'bca' }), 'bca_prioritas');
+assert.equal(fmt.resolveCardPreset({ name: 'Mandiri Tabungan', provider: 'Mandiri', color_theme: 'mandiri' }), 'mandiri');
+
+const statsDemo = fmt.computeMonthlyWalletStats(
+  [
+    { id: 'w1', balance: 8500000 },
+    { id: 'w2', balance: 1500000 }
+  ],
+  [
+    { id: 't1', type: 'income', amount: 1000000, account_id: 'w1', occurred_date: '2026-12-02' },
+    { id: 't2', type: 'expense', amount: 2000000, account_id: 'w1', occurred_date: '2026-12-03' },
+    { id: 't3', type: 'transfer', amount: 500000, account_id: 'w1', to_account_id: 'w2', occurred_date: '2026-12-04' }
+  ],
+  '2026-12'
+);
+assert.equal(statsDemo.remaining, 10000000);
+assert.equal(statsDemo.moneyIn, 1000000);
+assert.equal(statsDemo.used, 2000000);
+assert.equal(statsDemo.startOfMonth, 11000000);
+assert.equal(statsDemo.usedPercent, 17);
+
+const singleStats = fmt.computeMonthlyWalletStats(
+  [{ id: 'w1', balance: 8500000 }],
+  [
+    { id: 't1', type: 'income', amount: 1000000, account_id: 'w1', occurred_date: '2026-12-02' },
+    { id: 't2', type: 'expense', amount: 2000000, account_id: 'w1', occurred_date: '2026-12-03' },
+    { id: 't3', type: 'transfer', amount: 500000, account_id: 'w1', to_account_id: 'w2', occurred_date: '2026-12-04' }
+  ],
+  '2026-12',
+  { perSingleAccountId: 'w1' }
+);
+assert.equal(singleStats.moneyIn, 1000000);
+assert.equal(singleStats.used, 2500000);
+assert.equal(singleStats.startOfMonth, 10000000);
+
 console.log('ALL_PRODUCTION_TESTS_PASSED');

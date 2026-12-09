@@ -1,16 +1,19 @@
 import { useState, useEffect } from 'react';
 import { ACCOUNT_TYPES, CARD_THEMES, getWalletOwners } from '../lib/formatters.js';
 import { Modal } from './StateViews.jsx';
+import BankCardVisual from './BankCardVisual.jsx';
 import { PlusIcon } from './Icons.jsx';
 
 const PROVIDER_QUICK_PRESETS = [
+  { label: 'Bank Jago', provider: 'Bank Jago', type: 'bank', theme: 'jago' },
+  { label: 'BCA Prioritas', provider: 'BCA Prioritas', type: 'bank', theme: 'bca_prioritas' },
   { label: 'BCA', provider: 'BCA', type: 'bank', theme: 'bca' },
+  { label: 'Mandiri', provider: 'Mandiri', type: 'bank', theme: 'mandiri' },
   { label: 'SeaBank', provider: 'SeaBank', type: 'savings', theme: 'seabank' },
   { label: 'GoPay', provider: 'GoPay', type: 'ewallet', theme: 'gopay' },
   { label: 'DANA', provider: 'DANA', type: 'ewallet', theme: 'dana' },
   { label: 'ShopeePay', provider: 'ShopeePay', type: 'ewallet', theme: 'shopeepay' },
   { label: 'OVO', provider: 'OVO', type: 'ewallet', theme: 'ovo' },
-  { label: 'Mandiri', provider: 'Mandiri', type: 'bank', theme: 'mandiri' },
   { label: 'Cash Tunai', provider: 'Uang Tunai', type: 'cash', theme: 'sage' }
 ];
 
@@ -144,7 +147,6 @@ export default function AccountModal({
   }
 
   const activeOwnerLabel = addingOwner && newOwnerInput.trim() ? newOwnerInput.trim() : owner;
-  const previewTheme = CARD_THEMES[colorTheme] || CARD_THEMES.sage;
 
   return (
     <Modal
@@ -153,21 +155,19 @@ export default function AccountModal({
       title={editingAccount ? 'Ubah Dompet & Pemilik' : 'Tambah Rekening / Dompet Atas Nama'}
       subtitle="Setiap orang bisa memiliki beberapa rekening (BCA, SeaBank, GoPay, DANA) serta uang cash tunai masing-masing."
     >
-      <div
-        className="rounded-2xl p-4 text-white mb-4 border border-white/15 flex items-center justify-between gap-3"
-        style={{ background: previewTheme.bg }}
-      >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-white/20 border border-white/20">
-              Milik: {activeOwnerLabel || 'Pemilik'}
-            </span>
-            <span className="text-xs text-white/80 truncate">{provider || 'Bank / E-Wallet / Tunai'}</span>
-          </div>
-          <p className="font-display font-bold text-lg mt-1 truncate">
-            {name || `BCA ${activeOwnerLabel || 'Anda'}`}
-          </p>
-        </div>
+      <div className="mb-4">
+        <BankCardVisual
+          variant="full"
+          showBalanceBadge={true}
+          account={{
+            name: name || `BCA ${activeOwnerLabel || 'Anda'}`,
+            owner: activeOwnerLabel || 'Pemilik',
+            provider,
+            type,
+            balance: Number(balance) || 0,
+            color_theme: colorTheme
+          }}
+        />
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -350,13 +350,14 @@ export default function AccountModal({
                   type="button"
                   onClick={() => setColorTheme(key)}
                   aria-label={`Pilih tema kartu ${theme.label}`}
-                  className="min-h-10 px-3 py-1.5 rounded-xl text-xs font-semibold text-white border-2 transition-transform active:scale-95"
+                  className="min-h-10 px-3 py-1.5 rounded-xl text-xs font-semibold border-2 transition-transform active:scale-95"
                   style={{
                     background: theme.bg,
+                    color: theme.darkInk ? '#111827' : '#FFFFFF',
                     borderColor: selected ? 'var(--focus-ring)' : 'transparent'
                   }}
                 >
-                  {theme.label.split(' ')[0]}
+                  {theme.label}
                 </button>
               );
             })}

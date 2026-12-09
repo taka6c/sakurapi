@@ -133,6 +133,7 @@ function evaluateMoneyExpression(raw) {
 export default function QuickLogModal({
   open,
   initialType = 'expense',
+  defaultAccountId = '',
   editingTx = null,
   accounts = [],
   dailyBudget,
@@ -198,14 +199,16 @@ export default function QuickLogModal({
       setType(nextType);
       setAmount('');
       setCategory(nextType === 'income' ? incCats[0] : nextType === 'transfer' ? 'Transfer Saldo' : expCats[0]);
-      const firstId = accounts[0]?.id || '';
-      const secondId = accounts.find((a) => a.id !== firstId)?.id || firstId;
-      setAccountId(firstId);
+      const preferredId = defaultAccountId && accounts.some((a) => a.id === defaultAccountId)
+        ? defaultAccountId
+        : (accounts[0]?.id || '');
+      const secondId = accounts.find((a) => a.id !== preferredId)?.id || preferredId;
+      setAccountId(preferredId);
       setToAccountId(secondId);
       setOccurredDate(getTodayDate());
       setNote('');
     }
-  }, [open, initialType, editingTx]);
+  }, [open, initialType, editingTx, defaultAccountId]);
 
   function handleTypeChange(nextType) {
     setType(nextType);

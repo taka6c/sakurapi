@@ -15,6 +15,18 @@ export function formatRp(value, { masked = false, signed = false } = {}) {
   return num < 0 ? `-Rp ${formatted}` : `Rp ${formatted}`;
 }
 
+export function formatPlainAmount(value, { masked = false, signed = false } = {}) {
+  if (masked) return '••••••';
+  const num = Number(value) || 0;
+  const abs = Math.abs(Math.round(num));
+  const formatted = new Intl.NumberFormat('id-ID').format(abs);
+  if (signed) {
+    if (num > 0) return `+${formatted}`;
+    if (num < 0) return `-${formatted}`;
+  }
+  return num < 0 ? `-${formatted}` : formatted;
+}
+
 export function formatCompactRp(value, { masked = false } = {}) {
   if (masked) return 'Rp •••';
   const num = Number(value) || 0;
@@ -339,8 +351,10 @@ export const ACCOUNT_TYPES = [
 ];
 
 export const CARD_THEMES = {
+  jago: { label: 'Kuning Cerah (Bank Jago)', bg: 'linear-gradient(135deg, #F59E0B 0%, #FBBF24 55%, #FCD34D 100%)', chip: '#1F2937', darkInk: true },
+  bca_prioritas: { label: 'Hitam Platinum (BCA Prioritas)', bg: 'linear-gradient(145deg, #0E1015 0%, #1B1F27 52%, #0B0D11 100%)', chip: '#D4AF37' },
   bca: { label: 'Biru Bank (BCA)', bg: 'linear-gradient(135deg, #103263 0%, #1C4B8C 100%)', chip: '#9BC1F7' },
-  mandiri: { label: 'Navy Emas (Mandiri)', bg: 'linear-gradient(135deg, #0D2647 0%, #193F6D 100%)', chip: '#E6BC53' },
+  mandiri: { label: 'Batik Emas (Mandiri)', bg: 'linear-gradient(135deg, #0D2647 0%, #2C3A52 55%, #193F6D 100%)', chip: '#E6BC53' },
   gopay: { label: 'Teal Dompet (GoPay)', bg: 'linear-gradient(135deg, #0A5B6E 0%, #0E788F 100%)', chip: '#7BE0F2' },
   ovo: { label: 'Ungu Dompet (OVO)', bg: 'linear-gradient(135deg, #3A2270 0%, #4F328F 100%)', chip: '#C3AEFA' },
   seabank: { label: 'Terakota (SeaBank)', bg: 'linear-gradient(135deg, #913316 0%, #B34520 100%)', chip: '#FFC2A8' },
@@ -349,6 +363,89 @@ export const CARD_THEMES = {
   sage: { label: 'Hijau Saku (Tunai)', bg: 'linear-gradient(135deg, #274432 0%, #3A5F47 100%)', chip: '#A8D5B8' },
   credit: { label: 'Grafit Gelap (Kredit)', bg: 'linear-gradient(135deg, #1E2421 0%, #323C37 100%)', chip: '#CBD5CE' }
 };
+
+/**
+ * Determine the visual artwork preset for a wallet account.
+ */
+export function resolveCardPreset(account = {}) {
+  const rawTheme = String(account?.color_theme || '').trim().toLowerCase();
+  const text = `${account?.name || ''} ${account?.provider || ''}`.toLowerCase();
+
+  // Explicit user-selected custom visual preset takes priority unless overridden by keyword on default themes
+  if (rawTheme === 'jago' || rawTheme === 'bca_prioritas') return rawTheme;
+  if (text.includes('jago')) return 'jago';
+  if (text.includes('prioritas') || text.includes('platinum')) return 'bca_prioritas';
+  if (rawTheme && CARD_THEMES[rawTheme]) return rawTheme;
+  if (text.includes('mandiri')) return 'mandiri';
+  if (text.includes('bca')) return 'bca';
+  if (text.includes('seabank')) return 'seabank';
+  if (text.includes('gopay')) return 'gopay';
+  if (text.includes('dana')) return 'dana';
+  if (text.includes('ovo')) return 'ovo';
+  if (text.includes('shopee')) return 'shopeepay';
+  if (account?.type === 'credit') return 'credit';
+  if (account?.type === 'cash') return 'sage';
+  return 'bca';
+}
+
+/**
+ * Compute Apple-Wallet-style monthly summary metrics:
+ * remaining, startOfMonth, moneyIn, used, usedPercent.
+ */
+export function computeMonthlyWalletStats(accounts = [], transactions = [], targetMonth = getCurrentMonth(), { perSingleAccountId = null } = {}) {
+  const cleanMonth = normalizeJakartaMonth(targetMonth, getCurrentMonth());
+  const accList = Array.isArray(accounts) ? accounts : [];
+  const accIds = new Set(accList.map((a) => a.id));
+
+  const remaining = accList.reduce((sum, a) => sum + (Number(a?.balance) || 0), 0);
+
+  let moneyIn = 0;
+  let used = 0;
+  for (const tx of transactions || []) {
+    const txMonth = normalizeJakartaMonth(tx?.occurred_date, '');
+    if (txMonth !== cleanMonth) continue;
+    const amt = Math.max(0, Number(tx?.amount) || 0);
+    if (!amt) continue;
+
+    if (perSingleAccountId) {
+      if (tx.type === 'income' && tx.account_id === perSingleAccountId) {
+        moneyIn += amt;
+      } else if (tx.type === 'transfer') {
+        if (tx.to_account_id === perSingleAccountId) moneyIn += amt;
+        if (tx.account_id === perSingleAccountId) used += amt;
+      } else if (tx.account_id === perSingleAccountId) {
+        used += amt;
+      }
+      continue;
+    }
+
+    const srcInScope = accIds.has(tx.account_id);
+    const dstInScope = accIds.has(tx.to_account_id);
+
+    if (tx.type === 'income' && srcInScope) {
+      moneyIn += amt;
+    } else if (tx.type === 'transfer') {
+      // Only count cross-scope transfers as money in/out for filtered scope
+      if (dstInScope && !srcInScope) moneyIn += amt;
+      if (srcInScope && !dstInScope) used += amt;
+    } else if (srcInScope) {
+      used += amt;
+    }
+  }
+
+  const startOfMonth = remaining - moneyIn + used;
+  const denom = Math.max(0, startOfMonth) + moneyIn;
+  const usedPercent = denom > 0 ? Math.min(999, Math.round((used / denom) * 100)) : (used > 0 ? 100 : 0);
+
+  return {
+    month: cleanMonth,
+    remaining,
+    startOfMonth,
+    moneyIn,
+    used,
+    usedPercent
+  };
+}
 
 export const GOAL_ICONS = [
   { value: 'shield', label: 'Dana Darurat' },

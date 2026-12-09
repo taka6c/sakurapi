@@ -1,30 +1,51 @@
-import { useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
-import WalletPocket from '../components/WalletPocket.jsx';
+import { useEffect, useMemo, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import BillsCard from '../components/BillsCard.jsx';
 import SmartAuditCard from '../components/SmartAuditCard.jsx';
+import BankCardVisual from '../components/BankCardVisual.jsx';
 import { EmptyState } from '../components/StateViews.jsx';
 import {
-  ArrowDownIcon,
+  ChevronRightIcon,
   EyeIcon,
   EyeOffIcon,
-  LedgerIcon,
   PlusIcon,
+  SettingsIcon,
+  SyncIcon,
   TransferIcon
 } from '../components/Icons.jsx';
-import { CircularGoalRing } from '../components/ModernCharts.jsx';
-import AnimatedNumber from '../components/AnimatedNumber.jsx';
-import { formatCompactRp, formatDateIndo, formatRp } from '../lib/formatters.js';
-import { computeFinancialHealthScore } from '../lib/smartAudit.js';
+import {
+  computeMonthlyWalletStats,
+  formatMonthLabel,
+  formatPlainAmount,
+  getAccountOwner,
+  getWalletOwners
+} from '../lib/formatters.js';
 import InsightsPage from './InsightsPage.jsx';
 import BudgetsPage from './BudgetsPage.jsx';
 import GoalsPage from './GoalsPage.jsx';
 import TransactionsPage from './TransactionsPage.jsx';
 
+function ChevronDownIcon({ size = 18, className = '' }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path d="M6 9.5L12 15.5L18 9.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function FlameIcon({ size = 15 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3c.5 3.2 4 5.1 4 9a4 4 0 1 1-8 0c0-1.6.7-3.1 1.7-4.4.4 1.3 1.4 2.1 2.3 2.4-.5-2.3-.5-4.7 0-7z" />
+    </svg>
+  );
+}
+
 export default function WalletPage({
-  accounts,
-  accountSummary,
-  transactions,
+  activeView = 'overview',
+  onSelectView,
+  accounts = [],
+  transactions = [],
   dailyBudget,
   insights,
   insightsFilter,
@@ -39,7 +60,6 @@ export default function WalletPage({
   hideBalances,
   onToggleHide,
   onAddAccount,
-  onEditAccount,
   onViewWalletHistory,
   onSetupCoupleWallets,
   onOpenQuickLog,
@@ -60,354 +80,392 @@ export default function WalletPage({
   onPayBill,
   onDeleteBill,
   onNavigate,
+  onSyncNow,
+  syncing = false,
+  isOnline = true,
+  hasPendingSync = false,
   onTestAlarm,
   onMuteToday,
   onUnmute,
-  onLoadDemo,
-  onRequestResetAll
+  onLoadDemo
 }) {
-  const [activeOwner, setActiveOwner] = useState('all');
-  const [activeView, setActiveView] = useState('overview');
+  const [scopeFilter, setScopeFilter] = useState('all');
+  const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
+  const [summaryCollapsed, setSummaryCollapsed] = useState(false);
 
-  const recentTransactions = useMemo(
-    () => (transactions || []).slice(0, 5),
-    [transactions]
+  const walletOwners = useMemo(() => getWalletOwners(settings, accounts), [settings, accounts]);
+  const fallbackOwner = walletOwners[0] || 'Taka';
+  const sheetsActive = settings?.sheets_mode && settings.sheets_mode !== 'none';
+  const dailyPercent = Math.max(0, Number(dailyBudget?.percent || 0));
+
+  useEffect(() => {
+    if (!scopeMenuOpen) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setScopeMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [scopeMenuOpen]);
+
+  const scopeOptions = useMemo(() => {
+    const base = [
+      { id: 'all', label: 'Semua Dompet' },
+      { id: 'debit', label: 'Debit & Bank' },
+      { id: 'ewallet', label: 'E-Wallet & Tunai' },
+      { id: 'credit', label: 'Kartu Kredit' }
+    ];
+    for (const owner of walletOwners) {
+      base.push({ id: `owner:${owner}`, label: `Dompet ${owner}` });
+    }
+    return base;
+  }, [walletOwners]);
+
+  const activeScopeLabel = useMemo(
+    () => scopeOptions.find((o) => o.id === scopeFilter)?.label || 'Semua Dompet',
+    [scopeOptions, scopeFilter]
   );
 
-  const cashTotal = useMemo(
-    () =>
-      accounts
-        .filter((a) => a.type === 'cash')
-        .reduce((sum, a) => sum + Number(a.balance || 0), 0),
-    [accounts]
+  const filteredAccounts = useMemo(() => {
+    if (scopeFilter === 'all') return accounts;
+    if (scopeFilter === 'debit') {
+      return accounts.filter((a) => a.type === 'bank' || a.type === 'savings');
+    }
+    if (scopeFilter === 'ewallet') {
+      return accounts.filter((a) => a.type === 'ewallet' || a.type === 'cash');
+    }
+    if (scopeFilter === 'credit') {
+      return accounts.filter((a) => a.type === 'credit');
+    }
+    if (scopeFilter.startsWith('owner:')) {
+      const targetOwner = scopeFilter.slice(6).toLowerCase();
+      return accounts.filter((a) => getAccountOwner(a, fallbackOwner).toLowerCase() === targetOwner);
+    }
+    return accounts;
+  }, [accounts, scopeFilter, fallbackOwner]);
+
+  const monthlyStats = useMemo(
+    () => computeMonthlyWalletStats(filteredAccounts, transactions, month),
+    [filteredAccounts, transactions, month]
   );
 
-  const healthResult = useMemo(
-    () =>
-      computeFinancialHealthScore({
-        savingsRate: insights?.savingsRate || 0,
-        debtRatio: insights?.debtRatio || 0,
-        totalAssets: accountSummary?.totalAssets || 0,
-        monthExpense: insights?.monthExpense || 0,
-        dailyBudgetPercent: dailyBudget?.percent || 0,
-        hasData: accounts.length > 0 || transactions.length > 0
-      }),
-    [insights, accountSummary?.totalAssets, dailyBudget?.percent, accounts.length, transactions.length]
-  );
-  const healthScore = healthResult.score;
-
-  const dailyPercent = Math.min(100, Math.max(0, Number(dailyBudget?.percent || 0)));
+  const defaultOwnerForNew = scopeFilter.startsWith('owner:') ? scopeFilter.slice(6) : '';
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2 }}
-      className="space-y-6"
+      transition={{ duration: 0.18 }}
+      className="space-y-4"
     >
-      {/* Compact Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display font-bold text-xl sm:text-2xl tracking-tight" style={{ color: 'var(--text-primary)' }}>
-            RUMY WALLET
-          </h1>
-          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            {settings?.profile_name || 'Taka & Salsa'} | Sinkron otomatis dengan Google Sheets
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleHide}
-            aria-label={hideBalances ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
-            className="min-w-9 min-h-9 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)'
-            }}
-          >
-            {hideBalances ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
-            <span className="hidden sm:inline">{hideBalances ? 'Tampilkan' : 'Sembunyikan'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenQuickLog('expense')}
-            className="min-h-9 px-3.5 rounded-xl text-xs font-bold text-white flex items-center gap-1.5"
-            style={{ backgroundColor: 'var(--sage-btn)' }}
-          >
-            <PlusIcon size={14} />
-            <span>Scan Struk / Catat</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Simple 4-Pill View Switcher */}
-      <nav aria-label="Menu utama" className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-        {[
-          { id: 'overview', label: 'Ringkasan' },
-          { id: 'transactions', label: `Transaksi (${transactions.length})` },
-          { id: 'planning', label: 'Anggaran & Target' },
-          { id: 'analytics', label: 'Analisa & Audit' }
-        ].map((tab) => {
-          const isActive = activeView === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveView(tab.id)}
-              className="relative px-3.5 py-2 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              style={{
-                backgroundColor: isActive ? 'var(--sage-btn)' : 'var(--bg-surface)',
-                borderColor: isActive ? 'var(--sage-btn)' : 'var(--border-subtle)',
-                color: isActive ? '#FFFFFF' : 'var(--text-secondary)'
-              }}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* VIEW 1: RINGKASAN (CLEAN & COMPACT) */}
+      {/* VIEW 1: BERANDA ULTRA-SIMPEL BERGAYA APPLE WALLET */}
       {activeView === 'overview' && (
-        <div className="space-y-4">
-          {/* Compact 4-Card KPI Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div
-              className="rounded-2xl p-3.5 border"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>TOTAL SALDO</p>
-              <p className="font-display font-bold text-base sm:text-lg tabular-nums mt-1 truncate" style={{ color: 'var(--text-primary)' }}>
-                <AnimatedNumber value={accountSummary.netWorth} masked={hideBalances} />
-              </p>
-              <p className="text-[10px] mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                Cash: {formatCompactRp(cashTotal, { masked: hideBalances })}
-              </p>
+        <div className="space-y-3.5">
+          {/* Reference Top Row: Bold Scope Dropdown Left + Status Capsule & Settings Right */}
+          <div className="relative flex items-center justify-between gap-2 pt-0.5">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setScopeMenuOpen((v) => !v)}
+                aria-expanded={scopeMenuOpen}
+                aria-label="Filter tampilan dompet"
+                className="flex items-center gap-1.5 font-display font-bold text-2xl sm:text-[28px] tracking-tight text-left transition-opacity hover:opacity-85"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <span className="truncate max-w-[200px] sm:max-w-[260px]">{activeScopeLabel}</span>
+                <ChevronDownIcon
+                  size={18}
+                  className={`transition-transform duration-200 text-slate-400 shrink-0 ${scopeMenuOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              <AnimatePresence>
+                {scopeMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-20"
+                      onClick={() => setScopeMenuOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                      className="absolute left-0 top-10 z-30 w-56 rounded-2xl border p-1.5 shadow-2xl"
+                      style={{ backgroundColor: '#161C26', borderColor: 'var(--border-subtle)' }}
+                    >
+                      {scopeOptions.map((opt) => {
+                        const active = scopeFilter === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setScopeFilter(opt.id);
+                              setScopeMenuOpen(false);
+                            }}
+                            className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors"
+                            style={{
+                              backgroundColor: active ? 'var(--sage-soft)' : 'transparent',
+                              color: active ? 'var(--sage-600)' : 'var(--text-primary)'
+                            }}
+                          >
+                            <span>{opt.label}</span>
+                            {active && <span className="w-2 h-2 rounded-full bg-blue-400" />}
+                          </button>
+                        );
+                      })}
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
             </div>
 
-            <div
-              className="rounded-2xl p-3.5 border"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>PEMASUKAN</p>
-              <p className="font-display font-bold text-base sm:text-lg tabular-nums mt-1 truncate" style={{ color: 'var(--income)' }}>
-                <AnimatedNumber value={insights?.monthIncome || 0} masked={hideBalances} />
-              </p>
-              <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                Rasio Tabungan: {insights?.savingsRate || 0}%
-              </p>
-            </div>
-
-            <div
-              className="rounded-2xl p-3.5 border"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>PENGELUARAN</p>
-              <p className="font-display font-bold text-base sm:text-lg tabular-nums mt-1 truncate" style={{ color: 'var(--danger-ink)' }}>
-                <AnimatedNumber value={insights?.monthExpense || 0} masked={hideBalances} />
-              </p>
-              <p className="text-[10px] mt-0.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                {formatCompactRp(insights?.avgDailyExpense || 0, { masked: hideBalances })}/hari
-              </p>
-            </div>
-
-            <div
-              className="rounded-2xl p-3.5 border flex items-center justify-between gap-2"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>STATUS</p>
-                <p
-                  className="text-xs font-bold mt-1"
-                  style={{ color: healthScore >= 70 ? 'var(--income)' : healthScore >= 45 ? 'var(--warning-ink)' : 'var(--danger-ink)' }}
+            {/* Top-Right Status Capsule (Daily Limit % + Sync Sheets) + Settings Button */}
+            <div className="flex items-center gap-2 shrink-0">
+              <div
+                className="h-10 px-2.5 rounded-full border flex items-center gap-2.5 shadow-sm"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectView?.('planning')}
+                  title={`Batas belanja harian ${dailyPercent}% terpakai`}
+                  aria-label={`Batas harian ${dailyPercent}%`}
+                  className="flex items-center gap-1 text-xs font-bold tabular-nums hover:opacity-80"
+                  style={{
+                    color: dailyPercent >= 100
+                      ? 'var(--danger-ink)'
+                      : dailyPercent >= 80
+                        ? 'var(--warning-ink)'
+                        : 'var(--text-primary)'
+                  }}
                 >
-                  {healthResult.label}
-                </p>
-                <p className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
-                  Harian {dailyPercent}%
-                </p>
+                  <FlameIcon size={15} />
+                  <span>{dailyPercent}%</span>
+                </button>
+
+                <span className="w-px h-4 bg-white/10" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  onClick={sheetsActive ? onSyncNow : () => onNavigate?.('settings')}
+                  disabled={syncing}
+                  title={
+                    !isOnline
+                      ? 'Offline (perubahan diantrekan)'
+                      : hasPendingSync
+                        ? 'Ada perubahan menunggu sinkronisasi'
+                        : sheetsActive
+                          ? 'Sinkronkan ke Google Sheets'
+                          : 'Atur Google Sheets'
+                  }
+                  aria-label={sheetsActive ? 'Sinkronkan Google Sheets' : 'Atur Google Sheets'}
+                  className="flex items-center justify-center hover:opacity-80"
+                  style={{
+                    color: !isOnline
+                      ? 'var(--warning-ink)'
+                      : hasPendingSync
+                        ? '#FBBF24'
+                        : sheetsActive
+                          ? 'var(--income)'
+                          : 'var(--text-secondary)'
+                  }}
+                >
+                  <SyncIcon size={15} className={syncing ? 'animate-spin' : ''} />
+                </button>
               </div>
-              <CircularGoalRing
-                percent={healthScore}
-                size={40}
-                color={healthScore >= 70 ? '#10B981' : healthScore >= 45 ? '#F59E0B' : '#F43F5E'}
-              />
+
+              <button
+                type="button"
+                onClick={() => onNavigate?.('settings')}
+                aria-label="Pengaturan aplikasi"
+                title="Pengaturan & Sync"
+                className="w-10 h-10 rounded-full border flex items-center justify-center shadow-sm hover:bg-white/10 transition-colors"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)'
+                }}
+              >
+                <SettingsIcon size={17} />
+              </button>
             </div>
           </div>
 
-          {/* Main 2-Column Overview: Dompet + Tenggat Tagihan + 5 Transaksi Terakhir */}
-          <section id="section-dompet" className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-            <div className="xl:col-span-5 space-y-3">
-              {accounts.length === 0 ? (
-                <EmptyState
-                  title="Buat Dompet Pasangan"
-                  description="Klik tombol di bawah untuk membuat paket dompet Taka & Salsa (BCA, SeaBank, GoPay, DANA, & Cash Tunai)."
-                  actionLabel="Buat Paket Dompet Taka & Salsa"
-                  onAction={onSetupCoupleWallets}
-                  secondaryLabel="Tambah Manual"
-                  onSecondary={() => onAddAccount('Taka')}
-                />
-              ) : (
-                <>
-                  <WalletPocket
-                    accounts={accounts}
-                    summary={accountSummary}
-                    settings={settings}
-                    activeOwner={activeOwner}
-                    onChangeOwner={setActiveOwner}
-                    hideBalances={hideBalances}
-                    onToggleHide={onToggleHide}
-                    onAddAccount={onAddAccount}
-                    onEditAccount={onEditAccount}
-                    onViewWalletHistory={onViewWalletHistory}
-                    onSetupCoupleWallets={onSetupCoupleWallets}
-                  />
+          {/* Remaining Monthly Summary Card (Collapsible -> Show Summary Bar) */}
+          {summaryCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setSummaryCollapsed(false)}
+              className="w-full rounded-[20px] px-4 py-3 border flex items-center justify-between transition-colors hover:bg-white/[0.04]"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            >
+              <span className="flex items-center gap-2.5 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
+                <EyeIcon size={16} />
+                <span>Tampilkan ringkasan ({formatMonthLabel(month)})</span>
+              </span>
+              <ChevronDownIcon size={16} className="text-slate-400" />
+            </button>
+          ) : (
+            <section
+              aria-label="Ringkasan saldo bulanan"
+              className="rounded-[24px] p-5 border shadow-lg"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSummaryCollapsed(true)}
+                  className="text-xs font-medium flex items-center gap-1 hover:opacity-80"
+                  style={{ color: 'var(--text-secondary)' }}
+                  title="Ketuk untuk meringkas kartu"
+                >
+                  <span>Sisa saldo</span>
+                  <span>·</span>
+                  <span>{formatMonthLabel(month)}</span>
+                </button>
+              </div>
 
-                  <div className="grid grid-cols-4 gap-2">
-                    {[
-                      { label: 'Scan Struk', Icon: PlusIcon, onClick: () => onOpenQuickLog('expense'), color: 'var(--sage-600)' },
-                      { label: 'Transfer', Icon: TransferIcon, onClick: () => onOpenQuickLog('transfer'), color: 'var(--text-primary)' },
-                      { label: 'Masuk', Icon: ArrowDownIcon, onClick: () => onOpenQuickLog('income'), color: 'var(--income)' },
-                      { label: 'Mutasi', Icon: LedgerIcon, onClick: onOpenImport, color: 'var(--warning-ink)' }
-                    ].map((act) => (
-                      <button
-                        key={act.label}
-                        type="button"
-                        onClick={act.onClick}
-                        className="rounded-xl py-2.5 px-1.5 border flex flex-col items-center justify-center gap-1 transition-opacity hover:opacity-90"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          borderColor: 'var(--border-subtle)',
-                          color: 'var(--text-primary)'
-                        }}
-                      >
-                        <act.Icon size={16} style={{ color: act.color }} />
-                        <span className="text-[11px] font-semibold truncate max-w-full">{act.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
+              <div className="flex items-center justify-between gap-3 mt-1">
+                <p
+                  className="font-display font-bold text-[34px] sm:text-[38px] leading-none tracking-tight tabular-nums truncate"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {formatPlainAmount(monthlyStats.remaining, { masked: hideBalances })}
+                </p>
 
-            <div className="xl:col-span-7 space-y-3">
-              <BillsCard
-                billsData={billsData}
-                accounts={accounts}
-                settings={settings}
-                hideBalances={hideBalances}
-                onCreateBill={onCreateBill}
-                onPayBill={onPayBill}
-                onDeleteBill={onDeleteBill}
+                <button
+                  type="button"
+                  onClick={onToggleHide}
+                  aria-label={hideBalances ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
+                  className="w-9 h-9 rounded-full flex items-center justify-center border shrink-0 transition-colors hover:bg-white/10"
+                  style={{
+                    backgroundColor: 'var(--bg-subtle)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)'
+                  }}
+                >
+                  {hideBalances ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+                </button>
+              </div>
+
+              <div className="border-t my-4" style={{ borderColor: 'var(--border-subtle)' }} />
+
+              <div className="space-y-2 text-xs sm:text-[13px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--text-secondary)' }}>Awal bulan</span>
+                  <span className="font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                    {formatPlainAmount(monthlyStats.startOfMonth, { masked: hideBalances })}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--text-secondary)' }}>Uang masuk</span>
+                  <span
+                    className="font-bold tabular-nums"
+                    style={{ color: monthlyStats.moneyIn > 0 ? 'var(--income)' : 'var(--text-primary)' }}
+                  >
+                    {formatPlainAmount(monthlyStats.moneyIn, { masked: hideBalances })}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--text-secondary)' }}>Terpakai</span>
+                  <span className="flex items-center gap-2 tabular-nums">
+                    <span className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                      {monthlyStats.usedPercent}%
+                    </span>
+                    <span className="font-bold" style={{ color: 'var(--text-primary)' }}>
+                      {formatPlainAmount(monthlyStats.used, { masked: hideBalances })}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Standalone Quick Transfer Row */}
+          <button
+            type="button"
+            onClick={() => onOpenQuickLog?.('transfer', filteredAccounts[0]?.id || '')}
+            className="w-full rounded-[20px] px-4 py-3.5 border flex items-center justify-between gap-3 transition-colors hover:bg-white/[0.04]"
+            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          >
+            <span className="flex items-center gap-2.5 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+              <TransferIcon size={17} />
+              <span>Transfer</span>
+            </span>
+            <ChevronRightIcon size={17} className="text-slate-400" />
+          </button>
+
+          {/* Apple-Wallet Vertical Stacked Card Deck */}
+          <section aria-label="Tumpukan kartu dompet" className="pt-1">
+            {filteredAccounts.length === 0 ? (
+              <EmptyState
+                title={accounts.length === 0 ? 'Belum Ada Dompet' : `Tidak Ada Kartu di Filter Ini`}
+                description={
+                  accounts.length === 0
+                    ? 'Buat paket dompet Taka & Salsa (BCA, SeaBank, GoPay, DANA, & Tunai) atau tambah manual.'
+                    : 'Coba ubah filter di kiri atas atau tambahkan kartu baru ke kategori ini.'
+                }
+                actionLabel={accounts.length === 0 ? 'Buat Paket Taka & Salsa' : 'Tambah Dompet Baru'}
+                onAction={accounts.length === 0 ? onSetupCoupleWallets : () => onAddAccount?.(defaultOwnerForNew)}
+                secondaryLabel={accounts.length === 0 ? 'Tambah Manual' : 'Lihat Semua Dompet'}
+                onSecondary={accounts.length === 0 ? () => onAddAccount?.(defaultOwnerForNew) : () => setScopeFilter('all')}
               />
-
-              {/* Compact 5 Recent Transactions Preview */}
-              <div
-                className="rounded-2xl p-4 border space-y-3"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display font-bold text-sm" style={{ color: 'var(--text-primary)' }}>
-                    Transaksi Terakhir
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('transactions')}
-                    className="text-xs font-semibold hover:underline"
-                    style={{ color: 'var(--sage-600)' }}
-                  >
-                    Lihat Semua ({transactions.length})
-                  </button>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex flex-col">
+                  {filteredAccounts.map((acc, index) => {
+                    const isFrontCard = index === filteredAccounts.length - 1;
+                    return (
+                      <motion.button
+                        key={acc.id}
+                        type="button"
+                        whileHover={{ y: isFrontCard ? -2 : -5 }}
+                        whileTap={{ scale: 0.99 }}
+                        transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                        onClick={() => onViewWalletHistory?.(acc)}
+                        aria-label={`Buka detail kartu ${acc.name}`}
+                        style={{ zIndex: index + 1 }}
+                        className={`relative w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-[22px] ${
+                          index === 0 ? '' : '-mt-5'
+                        }`}
+                      >
+                        <BankCardVisual
+                          account={acc}
+                          variant={isFrontCard ? 'full' : 'strip'}
+                          showBalanceBadge={true}
+                          hideBalances={hideBalances}
+                          fallbackOwner={fallbackOwner}
+                          className={isFrontCard ? 'shadow-2xl' : 'shadow-lg'}
+                        />
+                      </motion.button>
+                    );
+                  })}
                 </div>
 
-                {recentTransactions.length === 0 ? (
-                  <p className="text-xs py-3 text-center" style={{ color: 'var(--text-secondary)' }}>
-                    Belum ada transaksi tercatat. Klik tombol Scan Struk / Catat di atas.
-                  </p>
-                ) : (
-                  <ul className="space-y-1.5">
-                    {recentTransactions.map((tx) => {
-                      const isIncome = tx.type === 'income';
-                      const isTransfer = tx.type === 'transfer';
-                      return (
-                        <li
-                          key={tx.id}
-                          onClick={() => onEditTransaction && onEditTransaction(tx)}
-                          className="cursor-pointer rounded-xl px-3 py-2 border flex items-center justify-between gap-3 transition-opacity hover:opacity-90"
-                          style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-                              {tx.note || tx.category}
-                            </p>
-                            <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-                              {formatDateIndo(tx.occurred_date)} | {tx.account_name}
-                              {isTransfer && tx.to_account_name ? ` -> ${tx.to_account_name}` : ` | ${tx.category}`}
-                            </p>
-                          </div>
-                          <span
-                            className="font-display font-bold text-xs tabular-nums shrink-0"
-                            style={{
-                              color: isTransfer ? 'var(--sage-600)' : isIncome ? 'var(--income)' : 'var(--danger-ink)'
-                            }}
-                          >
-                            {hideBalances
-                              ? 'Rp ••••••'
-                              : `${isIncome ? '+' : isTransfer ? '' : '-'}${formatRp(tx.amount)}`}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-
-              {/* Compact Daily Budget Bar */}
-              <div
-                className="rounded-2xl p-3.5 border space-y-2"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display font-bold text-xs sm:text-sm" style={{ color: 'var(--text-primary)' }}>
-                    Batas Belanja Harian
-                  </span>
+                {/* Subtle Add Wallet Footer Trigger */}
+                <div className="flex items-center justify-center gap-4 pt-1">
                   <button
                     type="button"
-                    onClick={onTestAlarm}
-                    className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border"
-                    style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--sage-600)' }}
-                  >
-                    Tes Alarm
-                  </button>
-                </div>
-                <div className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--gauge-track)' }}>
-                  <div
-                    className="h-full rounded-full transition-all duration-300"
+                    onClick={() => onAddAccount?.(defaultOwnerForNew)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors hover:bg-white/10"
                     style={{
-                      width: `${dailyPercent}%`,
-                      backgroundColor: dailyPercent >= 100 ? 'var(--danger)' : dailyPercent >= 80 ? 'var(--warning)' : 'var(--sage-btn)'
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)'
                     }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-xs tabular-nums">
-                  <span style={{ color: 'var(--text-secondary)' }}>
-                    {formatRp(dailyBudget?.spent || 0, { masked: hideBalances })} / {formatRp(dailyBudget?.limit || 0, { masked: hideBalances })}
-                  </span>
-                  <span className="font-bold" style={{ color: dailyPercent >= 100 ? 'var(--danger-ink)' : 'var(--text-primary)' }}>
-                    {dailyPercent}%
-                  </span>
+                  >
+                    <PlusIcon size={13} />
+                    <span>Tambah Kartu / Dompet</span>
+                  </button>
                 </div>
               </div>
-            </div>
+            )}
           </section>
         </div>
       )}
 
-      {/* VIEW 2: RIWAYAT TRANSAKSI LENGKAP */}
+      {/* VIEW 2: RIWAYAT TRANSAKSI LENGKAP (VIA BENTO MENU) */}
       {activeView === 'transactions' && (
         <TransactionsPage
           transactions={transactions}
@@ -421,7 +479,20 @@ export default function WalletPage({
         />
       )}
 
-      {/* VIEW 3: ANGGARAN & TARGET TABUNGAN */}
+      {/* VIEW 3: TENGGAT TAGIHAN & CICILAN (VIA BENTO MENU) */}
+      {activeView === 'bills' && (
+        <BillsCard
+          billsData={billsData}
+          accounts={accounts}
+          settings={settings}
+          hideBalances={hideBalances}
+          onCreateBill={onCreateBill}
+          onPayBill={onPayBill}
+          onDeleteBill={onDeleteBill}
+        />
+      )}
+
+      {/* VIEW 4: ANGGARAN & TARGET TABUNGAN (VIA BENTO MENU) */}
       {activeView === 'planning' && (
         <div className="space-y-6">
           <BudgetsPage
@@ -436,7 +507,7 @@ export default function WalletPage({
             onTestAlarm={onTestAlarm}
             onMuteToday={onMuteToday}
             onUnmute={onUnmute}
-            onOpenSettings={() => onNavigate('settings')}
+            onOpenSettings={() => onNavigate?.('settings')}
           />
           <div className="pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
             <GoalsPage
@@ -453,7 +524,7 @@ export default function WalletPage({
         </div>
       )}
 
-      {/* VIEW 4: ANALISA & AUDIT MATEMATIKA */}
+      {/* VIEW 5: ANALISA & AUDIT MATEMATIKA (VIA BENTO MENU) */}
       {activeView === 'analytics' && (
         <div className="space-y-6">
           <SmartAuditCard
