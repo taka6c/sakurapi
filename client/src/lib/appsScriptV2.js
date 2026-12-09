@@ -138,13 +138,76 @@ function isTokenAuthorized(provided) {
 }
 
 function doGet() {
-  return jsonOut({ ok: true, service: 'RUMY WALLET Connector', protected: true });
+  return jsonOut({ ok: true, service: 'RUMY WALLET Connector', scriptVersion: 'v2.2', protected: true });
+}
+
+function checkRateLimit(cacheKeyPrefix, limitCount, windowSec) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var bucket = Math.floor(Date.now() / (windowSec * 1000));
+    var key = cacheKeyPrefix + '_' + bucket;
+    var cur = Number(cache.get(key) || 0) + 1;
+    cache.put(key, String(cur), windowSec + 10);
+    return { allowed: cur <= limitCount, remaining: Math.max(0, limitCount - cur), count: cur };
+  } catch (e) {
+    return { allowed: true, remaining: limitCount, count: 0 };
+  }
+}
+
+function getSyncRevision() {
+  try {
+    var cached = CacheService.getScriptCache().get('rumy_sync_rev');
+    if (cached) return String(cached);
+    var propRev = PropertiesService.getScriptProperties().getProperty('RUMY_SYNC_REVISION');
+    if (propRev) {
+      CacheService.getScriptCache().put('rumy_sync_rev', String(propRev), 21600);
+      return String(propRev);
+    }
+  } catch (e) {
+    // ignore cache/properties read error
+  }
+  return '';
+}
+
+function bumpSyncRevision() {
+  var nextRev = String(Date.now()) + '-' + Utilities.getUuid().slice(0, 8);
+  try {
+    PropertiesService.getScriptProperties().setProperty('RUMY_SYNC_REVISION', nextRev);
+    CacheService.getScriptCache().put('rumy_sync_rev', nextRev, 21600);
+  } catch (e) {
+    // ignore storage write failure
+  }
+  return nextRev;
 }
 
 function doPost(e) {
   try {
+    var authCheckRl = checkRateLimit('rumy_rl_all', 60, 60);
+    if (!authCheckRl.allowed) {
+      return jsonOut({
+        ok: false,
+        code: 'RATE_LIMITED',
+        error: 'Terlalu banyak permintaan ke Google Apps Script (maks 60/menit). Tunggu sebentar lalu coba lagi.'
+      });
+    }
+
+    var failedAuthCount = 0;
+    try {
+      failedAuthCount = Number(CacheService.getScriptCache().get('rumy_rl_fail_5m_' + Math.floor(Date.now() / 300000)) || 0);
+    } catch (errCache) {
+      failedAuthCount = 0;
+    }
+    if (failedAuthCount >= 10) {
+      return jsonOut({
+        ok: false,
+        code: 'AUTH_LOCKED',
+        error: 'Terlalu banyak percobaan Token Rahasia yang salah. Tunggu 5 menit lalu coba lagi.'
+      });
+    }
+
     var payload = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : '{}');
     if (!isTokenAuthorized(payload.auth_token)) {
+      checkRateLimit('rumy_rl_fail_5m', 100, 300);
       return jsonOut({
         ok: false,
         code: 'UNAUTHORIZED',
@@ -158,61 +221,106 @@ function doPost(e) {
       return jsonOut({
         ok: true,
         version: 'v2',
+        scriptVersion: 'v2.2',
+        features: ['auth_token', 'rate_limit', 'lock_service', 'revision_cache'],
+        revision: getSyncRevision(),
+        rateLimitRemaining: authCheckRl.remaining,
         spreadsheetName: ss.getName(),
         spreadsheetUrl: ss.getUrl()
       });
     }
 
-    if (action === 'full_sync') {
-      var datasets = payload.datasets || {};
-      var tabOrder = ['Dompet', 'Transaksi', 'Tenggat_Tagihan', 'Anggaran', 'Target_Tabungan', 'Pengaturan_Alarm', 'Log_Alarm'];
-      for (var i = 0; i < tabOrder.length; i++) {
-        var name = tabOrder[i];
-        if (datasets.hasOwnProperty(name)) {
-          writeFormattedTab(ss, name, datasets[name] || []);
-        }
+    if (action === 'pull' && payload.skip_if_unchanged !== false) {
+      var curRevQuick = getSyncRevision();
+      if (payload.known_revision && curRevQuick && String(payload.known_revision) === String(curRevQuick)) {
+        return jsonOut({
+          ok: true,
+          version: 'v2',
+          scriptVersion: 'v2.2',
+          unchanged: true,
+          revision: curRevQuick
+        });
       }
-      buildSummarySheet(ss);
-      return jsonOut({ ok: true, version: 'v2', syncedAt: new Date().toISOString() });
     }
 
-    if (action === 'pull') {
-      var out = {};
-      var tz = ss.getSpreadsheetTimeZone() || 'Asia/Jakarta';
-      var pullTabs = ['Transaksi', 'Dompet', 'Anggaran', 'Target_Tabungan', 'Tenggat_Tagihan', 'Pengaturan_Alarm', 'Log_Alarm'];
-      for (var p = 0; p < pullTabs.length; p++) {
-        var tName = pullTabs[p];
-        var sh = ss.getSheetByName(tName);
-        if (!sh || sh.getLastRow() <= 1) {
-          out[tName] = [];
-        } else {
-          var cfg = TAB_CONFIG[tName];
-          var colCount = cfg ? Math.min(sh.getLastColumn(), cfg.headers.length) : sh.getLastColumn();
-          var rawVals = sh.getRange(2, 1, sh.getLastRow() - 1, colCount).getValues();
-          var dateCols = cfg && cfg.dateCols ? cfg.dateCols : [];
-          var monthCols = cfg && cfg.monthCols ? cfg.monthCols : [];
-          for (var rIdx = 0; rIdx < rawVals.length; rIdx++) {
-            for (var cIdx = 0; cIdx < colCount; cIdx++) {
-              var cell = rawVals[rIdx][cIdx];
-              if (Object.prototype.toString.call(cell) === '[object Date]' && !isNaN(cell.getTime())) {
-                var colOneBased = cIdx + 1;
-                if (monthCols.indexOf(colOneBased) !== -1) {
-                  rawVals[rIdx][cIdx] = Utilities.formatDate(cell, tz, 'yyyy-MM');
-                } else if (dateCols.indexOf(colOneBased) !== -1) {
-                  rawVals[rIdx][cIdx] = Utilities.formatDate(cell, tz, 'yyyy-MM-dd');
-                } else {
-                  rawVals[rIdx][cIdx] = Utilities.formatDate(cell, tz, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) {
+      return jsonOut({
+        ok: false,
+        code: 'BUSY',
+        error: 'Spreadsheet sedang disinkronkan oleh perangkat lain. Silakan coba beberapa detik lagi.'
+      });
+    }
+
+    try {
+      if (action === 'full_sync') {
+        var datasets = payload.datasets || {};
+        var tabOrder = ['Dompet', 'Transaksi', 'Tenggat_Tagihan', 'Anggaran', 'Target_Tabungan', 'Pengaturan_Alarm', 'Log_Alarm'];
+        for (var i = 0; i < tabOrder.length; i++) {
+          var name = tabOrder[i];
+          if (datasets.hasOwnProperty(name)) {
+            writeFormattedTab(ss, name, datasets[name] || []);
+          }
+        }
+        buildSummarySheet(ss);
+        var nextRev = bumpSyncRevision();
+        return jsonOut({
+          ok: true,
+          version: 'v2',
+          scriptVersion: 'v2.2',
+          revision: nextRev,
+          syncedAt: new Date().toISOString()
+        });
+      }
+
+      if (action === 'pull') {
+        var out = {};
+        var tz = ss.getSpreadsheetTimeZone() || 'Asia/Jakarta';
+        var pullTabs = ['Transaksi', 'Dompet', 'Anggaran', 'Target_Tabungan', 'Tenggat_Tagihan', 'Pengaturan_Alarm', 'Log_Alarm'];
+        for (var p = 0; p < pullTabs.length; p++) {
+          var tName = pullTabs[p];
+          var sh = ss.getSheetByName(tName);
+          if (!sh || sh.getLastRow() <= 1) {
+            out[tName] = [];
+          } else {
+            var cfg = TAB_CONFIG[tName];
+            var colCount = cfg ? Math.min(sh.getLastColumn(), cfg.headers.length) : sh.getLastColumn();
+            var rawVals = sh.getRange(2, 1, sh.getLastRow() - 1, colCount).getValues();
+            var dateCols = cfg && cfg.dateCols ? cfg.dateCols : [];
+            var monthCols = cfg && cfg.monthCols ? cfg.monthCols : [];
+            for (var rIdx = 0; rIdx < rawVals.length; rIdx++) {
+              for (var cIdx = 0; cIdx < colCount; cIdx++) {
+                var cell = rawVals[rIdx][cIdx];
+                if (Object.prototype.toString.call(cell) === '[object Date]' && !isNaN(cell.getTime())) {
+                  var colOneBased = cIdx + 1;
+                  if (monthCols.indexOf(colOneBased) !== -1) {
+                    rawVals[rIdx][cIdx] = Utilities.formatDate(cell, tz, 'yyyy-MM');
+                  } else if (dateCols.indexOf(colOneBased) !== -1) {
+                    rawVals[rIdx][cIdx] = Utilities.formatDate(cell, tz, 'yyyy-MM-dd');
+                  } else {
+                    rawVals[rIdx][cIdx] = Utilities.formatDate(cell, tz, "yyyy-MM-dd'T'HH:mm:ssXXX");
+                  }
                 }
               }
             }
+            out[tName] = rawVals;
           }
-          out[tName] = rawVals;
         }
+        var curRev = getSyncRevision() || bumpSyncRevision();
+        return jsonOut({
+          ok: true,
+          version: 'v2',
+          scriptVersion: 'v2.2',
+          unchanged: false,
+          revision: curRev,
+          datasets: out
+        });
       }
-      return jsonOut({ ok: true, version: 'v2', datasets: out });
-    }
 
-    return jsonOut({ ok: false, error: 'Aksi tidak dikenal: ' + action });
+      return jsonOut({ ok: false, error: 'Aksi tidak dikenal: ' + action });
+    } finally {
+      lock.releaseLock();
+    }
   } catch (err) {
     return jsonOut({ ok: false, error: String(err && err.message ? err.message : err) });
   }

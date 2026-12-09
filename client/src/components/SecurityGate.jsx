@@ -9,7 +9,6 @@ import {
   unlockVault
 } from '../lib/securityVault.js';
 import { normalizeStateShape } from '../lib/cloudStore.js';
-import { buildAppsScriptWithToken } from '../lib/appsScriptV2.js';
 import { CheckIcon, CopyIcon, KeyIcon, LockIcon, RumyWalletLogo } from './Icons.jsx';
 
 export default function SecurityGate({
@@ -36,12 +35,16 @@ export default function SecurityGate({
   const [apiToken, setApiToken] = useState(() => generateRandomAccessToken(24));
   const [manualPairInput, setManualPairInput] = useState('');
   const [showScriptPreview, setShowScriptPreview] = useState(false);
+  const [scriptPreviewText, setScriptPreviewText] = useState('');
   const [copiedScript, setCopiedScript] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const generatedScript = useMemo(() => buildAppsScriptWithToken(apiToken), [apiToken]);
+  async function loadGeneratedScript() {
+    const { buildAppsScriptWithToken } = await import('../lib/appsScriptV2.js');
+    return buildAppsScriptWithToken(apiToken);
+  }
 
   async function handleUnlockSubmit(e) {
     e.preventDefault();
@@ -141,9 +144,19 @@ export default function SecurityGate({
   }
 
   async function handleCopyScript() {
-    await navigator.clipboard.writeText(generatedScript);
+    const code = await loadGeneratedScript();
+    setScriptPreviewText(code);
+    await navigator.clipboard.writeText(code);
     setCopiedScript(true);
     setTimeout(() => setCopiedScript(false), 2200);
+  }
+
+  async function handleTogglePreview() {
+    if (!showScriptPreview) {
+      const code = await loadGeneratedScript();
+      setScriptPreviewText(code);
+    }
+    setShowScriptPreview((v) => !v);
   }
 
   async function handleResetDeviceVault() {
@@ -462,7 +475,7 @@ export default function SecurityGate({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowScriptPreview((v) => !v)}
+                  onClick={handleTogglePreview}
                   className="min-h-10 px-3 py-1.5 rounded-xl text-xs font-semibold border"
                   style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
                 >
@@ -474,7 +487,7 @@ export default function SecurityGate({
                   className="p-2.5 rounded-xl text-[10px] overflow-x-auto max-h-40 border"
                   style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
                 >
-                  <code>{generatedScript}</code>
+                  <code>{scriptPreviewText}</code>
                 </pre>
               )}
             </div>

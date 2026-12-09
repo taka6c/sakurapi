@@ -10,7 +10,6 @@ import {
   shiftMonth
 } from './formatters.js';
 import { analyzeTransactionsAudit, suggestTransferTarget } from './smartAudit.js';
-import { buildAppsScriptWithToken } from './appsScriptV2.js';
 import {
   flushVaultWrites,
   getInMemoryDbState,
@@ -325,6 +324,9 @@ async function callAppsScriptDirect(webhookUrl, payload, overrideToken = '') {
   if (!parsed.ok) {
     if (parsed.code === 'UNAUTHORIZED') {
       throw new Error('Akses ditolak Google Apps Script: Token Rahasia belum cocok dengan Code.gs. Perbarui Code.gs & Deploy versi baru dari menu Pengaturan.');
+    }
+    if (parsed.code === 'RATE_LIMITED' || parsed.code === 'AUTH_LOCKED' || parsed.code === 'BUSY') {
+      throw new Error(parsed.error || 'Apps Script sedang sibuk atau dibatasi sementara. Coba lagi sebentar.');
     }
     throw new Error(parsed.error || 'Google Apps Script mengembalikan kegagalan.');
   }
@@ -1936,6 +1938,7 @@ export const cloudApi = {
 
   async getAppsScript() {
     const secrets = isVaultUnlocked() ? getInMemorySecrets() : { apiToken: '' };
+    const { buildAppsScriptWithToken } = await import('./appsScriptV2.js');
     return {
       script: buildAppsScriptWithToken(secrets.apiToken)
     };
@@ -1947,11 +1950,17 @@ export const cloudApi = {
     const url = override.sheets_webhook_url || secrets.webhookUrl || state.settings.sheets_webhook_url;
     const tok = override.sheets_api_token || secrets.apiToken;
     const res = await callAppsScriptDirect(url, { action: 'ping' }, tok);
+    const scriptVer = res.scriptVersion || res.version || 'v1';
+    const featureNote = Array.isArray(res.features) && res.features.length > 0
+      ? ` [${scriptVer}: Auth, RateLimit, LockService, Revision]`
+      : ` [${scriptVer}]`;
     return {
       ok: true,
+      scriptVersion: scriptVer,
+      features: res.features || [],
       spreadsheetName: res.spreadsheetName || 'Google Spreadsheet',
       spreadsheetUrl: res.spreadsheetUrl || '',
-      message: `Terhubung ke "${res.spreadsheetName || 'Google Spreadsheet'}"`
+      message: `Terhubung ke "${res.spreadsheetName || 'Google Spreadsheet'}"${featureNote}`
     };
   },
 
@@ -1975,12 +1984,19 @@ export const cloudApi = {
       }
       latestState.settings.sheets_last_sync = syncedAt;
       latestState.settings.sheets_last_error = '';
+      if (res.revision) {
+        latestState.settings.sheets_revision = String(res.revision);
+      }
+      if (res.scriptVersion || res.version) {
+        latestState.settings.sheets_script_version = String(res.scriptVersion || res.version);
+      }
       lastPullAt = Date.now();
       saveState(latestState);
       await flushVaultWrites();
       return {
         ok: true,
         syncedAt,
+        revision: res.revision || '',
         counts: {
           Transaksi: datasets.Transaksi.length,
           Dompet: datasets.Dompet.length,
@@ -2019,7 +2035,21 @@ export const cloudApi = {
       return { ok: true, pushed: true };
     }
 
-    const res = await callAppsScriptDirect(stateBefore.settings.sheets_webhook_url, { action: 'pull' });
+    const res = await callAppsScriptDirect(stateBefore.settings.sheets_webhook_url, {
+      action: 'pull',
+      known_revision: stateBefore.settings.sheets_revision || '',
+      skip_if_unchanged: !force
+    });
+
+    if (res.unchanged) {
+      lastPullAt = Date.now();
+      return {
+        ok: true,
+        skipped: true,
+        unchanged: true,
+        revision: res.revision || stateBefore.settings.sheets_revision || ''
+      };
+    }
 
     // Re-read local state after async fetch so writes made while pulling are never overwritten
     const state = loadState();
@@ -2034,6 +2064,12 @@ export const cloudApi = {
     }
 
     lastPullAt = Date.now();
+    if (res.revision) {
+      state.settings.sheets_revision = String(res.revision);
+    }
+    if (res.scriptVersion || res.version) {
+      state.settings.sheets_script_version = String(res.scriptVersion || res.version);
+    }
     const datasets = res.datasets || {};
     const now = nowIso();
     const today = getTodayDate();

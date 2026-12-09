@@ -168,12 +168,70 @@ assert.equal(report.includes('SECRET_TEST_DEPLOY'), false);
 assert.equal(report.includes(apiToken), false);
 assert.ok(report.includes('[APPS_SCRIPT_URL_REDACTED]'));
 
-// --- 5. Apps Script Auth Guard ---
+// --- 5. Apps Script Auth Guard, Rate Limit & Revision Cache ---
 const scriptWithToken = buildAppsScriptWithToken(apiToken);
-const ctx = { PropertiesService: { getScriptProperties: () => ({ getProperty: () => '' }) } };
+const scriptCacheMap = new Map();
+const scriptPropsMap = new Map();
+const ctx = {
+  Utilities: { getUuid: () => '12345678-abcd-ef00' },
+  CacheService: {
+    getScriptCache: () => ({
+      get: (k) => (scriptCacheMap.has(k) ? scriptCacheMap.get(k) : null),
+      put: (k, v) => scriptCacheMap.set(k, String(v))
+    })
+  },
+  PropertiesService: {
+    getScriptProperties: () => ({
+      getProperty: (k) => (scriptPropsMap.has(k) ? scriptPropsMap.get(k) : null),
+      setProperty: (k, v) => scriptPropsMap.set(k, String(v))
+    })
+  }
+};
 vm.runInNewContext(scriptWithToken, ctx);
 assert.equal(ctx.isTokenAuthorized(''), false);
 assert.equal(ctx.isTokenAuthorized('bad-token'), false);
 assert.equal(ctx.isTokenAuthorized(apiToken), true);
+
+const rl1 = ctx.checkRateLimit('test_rl', 2, 60);
+const rl2 = ctx.checkRateLimit('test_rl', 2, 60);
+const rl3 = ctx.checkRateLimit('test_rl', 2, 60);
+assert.equal(rl1.allowed, true);
+assert.equal(rl2.allowed, true);
+assert.equal(rl3.allowed, false);
+
+const revA = ctx.bumpSyncRevision();
+assert.ok(revA.length > 5);
+assert.equal(ctx.getSyncRevision(), revA);
+
+// --- 6. Client Revision Unchanged Short-Circuit ---
+let pullFetchMode = 'unchanged';
+globalThis.fetch = async (_url, init) => {
+  lastPayload = JSON.parse(init?.body || '{}');
+  if (lastPayload.action === 'full_sync') {
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ ok: true, version: 'v2', scriptVersion: 'v2.2', revision: 'rev-101' })
+    };
+  }
+  if (lastPayload.action === 'pull') {
+    if (pullFetchMode === 'unchanged') {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ ok: true, version: 'v2', scriptVersion: 'v2.2', unchanged: true, revision: 'rev-101' })
+      };
+    }
+  }
+  return { ok: true, status: 200, text: async () => JSON.stringify({ ok: false, code: 'RATE_LIMITED', error: 'Limit tercapai' }) };
+};
+
+const syncRes2 = await cloudApi.syncSheets();
+assert.equal(syncRes2.revision, 'rev-101');
+const pullUnchanged = await cloudApi.pullSheets({ force: true });
+assert.equal(pullUnchanged.skipped, true);
+assert.equal(pullUnchanged.unchanged, true);
+pullFetchMode = 'error';
+await assert.rejects(() => cloudApi.pullSheets({ force: true }), /Limit tercapai/);
 
 console.log('ALL_PRODUCTION_TESTS_PASSED');

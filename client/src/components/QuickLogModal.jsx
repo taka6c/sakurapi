@@ -9,7 +9,6 @@ import {
   groupAccountsByOwner
 } from '../lib/formatters.js';
 import { unlockAudio } from '../lib/alarmAudio.js';
-import { scanReceiptImage } from '../lib/mutationParser.js';
 import { TransferIcon, PlusIcon } from './Icons.jsx';
 import { Modal } from './StateViews.jsx';
 
@@ -296,6 +295,7 @@ export default function QuickLogModal({
 
     try {
       const savedGeminiKey = localStorage.getItem('sakurapi_gemini_key') || '';
+      const { scanReceiptImage } = await import('../lib/mutationParser.js');
       const result = await scanReceiptImage(file, {
         apiKey: savedGeminiKey,
         settings,

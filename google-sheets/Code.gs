@@ -80,8 +80,29 @@ function doGet() {
   });
 }
 
+function checkRateLimit(cacheKeyPrefix, limitCount, windowSec) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const bucket = Math.floor(Date.now() / (windowSec * 1000));
+    const key = cacheKeyPrefix + '_' + bucket;
+    const cur = Number(cache.get(key) || 0) + 1;
+    cache.put(key, String(cur), windowSec + 10);
+    return { allowed: cur <= limitCount, remaining: Math.max(0, limitCount - cur) };
+  } catch {
+    return { allowed: true, remaining: limitCount };
+  }
+}
+
 function doPost(e) {
   try {
+    const rl = checkRateLimit('sr_rl_all', 60, 60);
+    if (!rl.allowed) {
+      return jsonResponse({
+        ok: false,
+        code: 'RATE_LIMITED',
+        error: 'Terlalu banyak permintaan ke Apps Script. Tunggu sebentar.'
+      });
+    }
     const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     const payload = JSON.parse(raw);
     if (!isTokenAuthorized(payload.auth_token)) {
@@ -98,65 +119,80 @@ function doPost(e) {
       ensureAllSheets(ss);
       return jsonResponse({
         ok: true,
+        scriptVersion: 'v2.2',
+        rateLimitRemaining: rl.remaining,
         spreadsheetName: ss.getName(),
         spreadsheetUrl: ss.getUrl(),
         timestamp: new Date().toISOString()
       });
     }
 
-    if (action === 'full_sync') {
-      ensureAllSheets(ss);
-      const datasets = payload.datasets || {};
-      const counts = {};
-      Object.keys(SHEET_SCHEMAS).forEach((tabName) => {
-        if (Array.isArray(datasets[tabName])) {
-          writeTabRows(ss, tabName, datasets[tabName]);
-          counts[tabName] = datasets[tabName].length;
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) {
+      return jsonResponse({
+        ok: false,
+        code: 'BUSY',
+        error: 'Spreadsheet sedang disinkronkan perangkat lain. Coba sebentar lagi.'
+      });
+    }
+
+    try {
+      if (action === 'full_sync') {
+        ensureAllSheets(ss);
+        const datasets = payload.datasets || {};
+        const counts = {};
+        Object.keys(SHEET_SCHEMAS).forEach((tabName) => {
+          if (Array.isArray(datasets[tabName])) {
+            writeTabRows(ss, tabName, datasets[tabName]);
+            counts[tabName] = datasets[tabName].length;
+          }
+        });
+        return jsonResponse({
+          ok: true,
+          action: 'full_sync',
+          counts: counts,
+          timestamp: new Date().toISOString()
+        });
+      }
+
+      if (action === 'upsert') {
+        const tabName = payload.entity;
+        if (!SHEET_SCHEMAS[tabName]) {
+          return jsonResponse({ ok: false, error: 'Tab tidak dikenal: ' + tabName });
         }
-      });
-      return jsonResponse({
-        ok: true,
-        action: 'full_sync',
-        counts: counts,
-        timestamp: new Date().toISOString()
-      });
-    }
-
-    if (action === 'upsert') {
-      const tabName = payload.entity;
-      if (!SHEET_SCHEMAS[tabName]) {
-        return jsonResponse({ ok: false, error: 'Tab tidak dikenal: ' + tabName });
+        const sheet = ensureSheet(ss, tabName);
+        upsertRowById(sheet, payload.row || []);
+        return jsonResponse({ ok: true, action: 'upsert', entity: tabName });
       }
-      const sheet = ensureSheet(ss, tabName);
-      upsertRowById(sheet, payload.row || []);
-      return jsonResponse({ ok: true, action: 'upsert', entity: tabName });
-    }
 
-    if (action === 'delete') {
-      const tabName = payload.entity;
-      if (!SHEET_SCHEMAS[tabName]) {
-        return jsonResponse({ ok: false, error: 'Tab tidak dikenal: ' + tabName });
+      if (action === 'delete') {
+        const tabName = payload.entity;
+        if (!SHEET_SCHEMAS[tabName]) {
+          return jsonResponse({ ok: false, error: 'Tab tidak dikenal: ' + tabName });
+        }
+        const sheet = ensureSheet(ss, tabName);
+        deleteRowById(sheet, payload.id);
+        return jsonResponse({ ok: true, action: 'delete', entity: tabName, id: payload.id });
       }
-      const sheet = ensureSheet(ss, tabName);
-      deleteRowById(sheet, payload.id);
-      return jsonResponse({ ok: true, action: 'delete', entity: tabName, id: payload.id });
-    }
 
-    if (action === 'pull') {
-      ensureAllSheets(ss);
-      const data = {};
-      Object.keys(SHEET_SCHEMAS).forEach((tabName) => {
-        data[tabName] = readTabRows(ss, tabName);
-      });
-      return jsonResponse({
-        ok: true,
-        action: 'pull',
-        datasets: data,
-        timestamp: new Date().toISOString()
-      });
-    }
+      if (action === 'pull') {
+        ensureAllSheets(ss);
+        const data = {};
+        Object.keys(SHEET_SCHEMAS).forEach((tabName) => {
+          data[tabName] = readTabRows(ss, tabName);
+        });
+        return jsonResponse({
+          ok: true,
+          action: 'pull',
+          datasets: data,
+          timestamp: new Date().toISOString()
+        });
+      }
 
-    return jsonResponse({ ok: false, error: 'Aksi tidak dikenal: ' + action });
+      return jsonResponse({ ok: false, error: 'Aksi tidak dikenal: ' + action });
+    } finally {
+      lock.releaseLock();
+    }
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) });
   }
