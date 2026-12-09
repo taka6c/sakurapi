@@ -157,7 +157,7 @@ export default function WalletDetailSheet({
         exit={{ y: 40, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 360, damping: 32 }}
         onClick={(e) => e.stopPropagation()}
-        className="relative flex flex-col w-full max-w-lg max-h-[92dvh] sm:max-h-[88dvh] rounded-t-[28px] sm:rounded-[28px] border border-white/10 overflow-hidden shadow-2xl"
+        className="relative flex flex-col w-full max-w-full sm:max-w-xl md:max-w-2xl lg:max-w-4xl max-h-[92dvh] sm:max-h-[88dvh] rounded-t-[28px] sm:rounded-[28px] border border-white/10 overflow-hidden shadow-2xl"
         style={{ backgroundColor: '#121721', color: 'var(--text-primary)' }}
       >
         {/* Drag Handle */}
@@ -316,232 +316,240 @@ export default function WalletDetailSheet({
           )}
         </AnimatePresence>
 
-        {/* Scrollable Sheet Body */}
-        <div className="flex-1 overflow-y-auto px-4 pb-24 pt-2 space-y-4">
-          {/* Full Physical Card Preview */}
-          <div className="px-1">
-            <BankCardVisual
-              account={account}
-              variant="full"
-              showBalanceBadge={false}
-              hideBalances={hideBalances}
-              className="shadow-xl"
-            />
-          </div>
-
-          {/* Wallet Monthly Balance Summary Card */}
-          <div
-            className="rounded-[22px] p-4 border space-y-3"
-            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  Saldo {account.name}
-                </p>
-                <p
-                  className="font-display font-bold text-2xl sm:text-3xl tracking-tight tabular-nums mt-0.5"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  {hideBalances ? 'Rp ••••••' : `Rp ${formatPlainAmount(account.balance || 0)}`}
-                </p>
+        {/* Scrollable Sheet Body: Single Column on Mobile/Tablet -> Side-by-Side Split on PC */}
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 pb-24 pt-2">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+            <div className="lg:col-span-5 lg:sticky lg:top-0 space-y-4">
+              {/* Full Physical Card Preview */}
+              <div className="px-0.5">
+                <BankCardVisual
+                  account={account}
+                  variant="full"
+                  showBalanceBadge={false}
+                  hideBalances={hideBalances}
+                  className="shadow-xl"
+                />
               </div>
-              <button
-                type="button"
-                onClick={() => onEditAccount?.(account)}
-                aria-label={`Edit dompet ${account.name}`}
-                className="w-9 h-9 rounded-full border flex items-center justify-center hover:bg-white/10 transition-colors shrink-0"
-                style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
-              >
-                <EditIcon size={15} />
-              </button>
-            </div>
 
-            {/* Balance Ratio Bar */}
-            <div
-              className="w-full h-2 rounded-full overflow-hidden"
-              style={{ backgroundColor: 'var(--gauge-track)' }}
-              aria-label={`Sisa rasio dana bulan ini ${progressRemaining}%`}
-            >
+              {/* Wallet Monthly Balance Summary Card */}
               <div
-                className="h-full rounded-full transition-all duration-300"
-                style={{
-                  width: `${progressRemaining}%`,
-                  backgroundColor: stats.usedPercent > 85 ? 'var(--danger)' : '#E2E8F0'
-                }}
-              />
-            </div>
-
-            <div className="space-y-1.5 pt-1 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span style={{ color: 'var(--text-secondary)' }}>Awal bulan</span>
-                <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
-                  {hideBalances ? '••••••' : formatPlainAmount(stats.startOfMonth)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span style={{ color: 'var(--text-secondary)' }}>Uang masuk</span>
-                <span className="font-semibold tabular-nums" style={{ color: stats.moneyIn > 0 ? 'var(--income)' : 'var(--text-primary)' }}>
-                  {hideBalances ? '••••••' : formatPlainAmount(stats.moneyIn)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span style={{ color: 'var(--text-secondary)' }}>Terpakai bulan ini</span>
-                <span className="font-semibold tabular-nums" style={{ color: stats.used > 0 ? 'var(--danger-ink)' : 'var(--text-primary)' }}>
-                  {hideBalances ? '••••••' : formatPlainAmount(stats.used)}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Grouped Transactions List */}
-          {groupedByDate.length === 0 ? (
-            <div
-              className="rounded-2xl p-6 border text-center"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                Belum ada transaksi{showAllMonths ? '' : ` di ${formatMonthLabel(selectedMonth)}`}
-              </p>
-              <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
-                Ketuk tombol + di bawah untuk mencatat transaksi di kartu ini.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {groupedByDate.map((group) => (
-                <div key={group.dateKey} className="space-y-2">
-                  <p className="text-xs font-semibold px-1" style={{ color: 'var(--text-secondary)' }}>
-                    {group.label}
-                  </p>
-                  <div
-                    className="rounded-[20px] border divide-y overflow-hidden"
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      borderColor: 'var(--border-subtle)'
-                    }}
+                className="rounded-[22px] p-4 border space-y-3"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium truncate" style={{ color: 'var(--text-secondary)' }}>
+                      Saldo {account.name}
+                    </p>
+                    <p
+                      className="font-display font-bold text-[clamp(1.5rem,4vw,1.875rem)] tracking-tight tabular-nums mt-0.5 truncate"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      {hideBalances ? 'Rp ••••••' : `Rp ${formatPlainAmount(account.balance || 0)}`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onEditAccount?.(account)}
+                    aria-label={`Edit dompet ${account.name}`}
+                    className="w-10 h-10 rounded-full border flex items-center justify-center hover:bg-white/10 transition-colors shrink-0"
+                    style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
                   >
-                    {group.items.map((tx) => {
-                      const isIncomingTransfer = tx.type === 'transfer' && tx.to_account_id === account.id;
-                      const isOutgoingTransfer = tx.type === 'transfer' && tx.account_id === account.id;
-                      const isPositive = tx.type === 'income' || isIncomingTransfer;
-                      const otherAcc = isIncomingTransfer
-                        ? accountMap.get(tx.account_id)
-                        : isOutgoingTransfer
-                          ? accountMap.get(tx.to_account_id)
-                          : null;
+                    <EditIcon size={15} />
+                  </button>
+                </div>
 
-                      return (
-                        <div
-                          key={`${tx.id}-${isIncomingTransfer ? 'in' : 'out'}`}
-                          className="flex items-center justify-between gap-3 px-3.5 py-3 hover:bg-white/[0.03] transition-colors"
-                          style={{ borderColor: 'var(--border-subtle)' }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onEditTransaction?.(tx)}
-                            className="flex items-center gap-3 min-w-0 flex-1 text-left"
-                          >
-                            <div
-                              className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
-                              style={{
-                                backgroundColor: tx.type === 'transfer'
-                                  ? 'rgba(59,130,246,0.12)'
-                                  : isPositive
-                                    ? 'var(--income-bg)'
-                                    : 'var(--danger-bg)',
-                                borderColor: tx.type === 'transfer'
-                                  ? 'rgba(59,130,246,0.28)'
-                                  : isPositive
-                                    ? 'rgba(16,185,129,0.28)'
-                                    : 'rgba(244,63,94,0.28)',
-                                color: tx.type === 'transfer'
-                                  ? '#60A5FA'
-                                  : isPositive
-                                    ? 'var(--income)'
-                                    : 'var(--danger-ink)'
-                              }}
-                            >
-                              {tx.type === 'transfer' ? (
-                                <TransferIcon size={15} />
-                              ) : isPositive ? (
-                                <ArrowDownIcon size={15} />
-                              ) : (
-                                <ArrowUpIcon size={15} />
-                              )}
-                            </div>
+                {/* Balance Ratio Bar */}
+                <div
+                  className="w-full h-2 rounded-full overflow-hidden"
+                  style={{ backgroundColor: 'var(--gauge-track)' }}
+                  aria-label={`Sisa rasio dana bulan ini ${progressRemaining}%`}
+                >
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${progressRemaining}%`,
+                      backgroundColor: stats.usedPercent > 85 ? 'var(--danger)' : '#E2E8F0'
+                    }}
+                  />
+                </div>
 
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
-                                {tx.note || tx.category || 'Transaksi'}
-                              </p>
-                              <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-                                {tx.type === 'transfer' && otherAcc
-                                  ? (isIncomingTransfer ? `Dari ${otherAcc.name}` : `Ke ${otherAcc.name}`)
-                                  : tx.category}
-                              </p>
-                            </div>
-                          </button>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span
-                              className="text-sm font-bold tabular-nums"
-                              style={{ color: isPositive ? 'var(--income)' : 'var(--text-primary)' }}
-                            >
-                              {hideBalances
-                                ? '••••••'
-                                : formatPlainAmount(
-                                    isPositive ? Math.abs(Number(tx.amount || 0)) : -Math.abs(Number(tx.amount || 0)),
-                                    { signed: true }
-                                  )}
-                            </span>
-                            {onDeleteTransaction && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteTransaction(tx.id)}
-                                aria-label="Hapus transaksi"
-                                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-white/10 hover:text-rose-400"
-                              >
-                                <TrashIcon size={13} />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+                <div className="space-y-1.5 pt-1 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-secondary)' }}>Awal bulan</span>
+                    <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                      {hideBalances ? '••••••' : formatPlainAmount(stats.startOfMonth)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-secondary)' }}>Uang masuk</span>
+                    <span className="font-semibold tabular-nums" style={{ color: stats.moneyIn > 0 ? 'var(--income)' : 'var(--text-primary)' }}>
+                      {hideBalances ? '••••••' : formatPlainAmount(stats.moneyIn)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-secondary)' }}>Terpakai bulan ini</span>
+                    <span className="font-semibold tabular-nums" style={{ color: stats.used > 0 ? 'var(--danger-ink)' : 'var(--text-primary)' }}>
+                      {hideBalances ? '••••••' : formatPlainAmount(stats.used)}
+                    </span>
                   </div>
                 </div>
-              ))}
+              </div>
             </div>
-          )}
+
+            <div className="lg:col-span-7 space-y-4 min-w-0">
+              {/* Grouped Transactions List */}
+              {groupedByDate.length === 0 ? (
+                <div
+                  className="rounded-2xl p-6 border text-center"
+                  style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    Belum ada transaksi{showAllMonths ? '' : ` di ${formatMonthLabel(selectedMonth)}`}
+                  </p>
+                  <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
+                    Ketuk tombol + di bawah untuk mencatat transaksi di kartu ini.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {groupedByDate.map((group) => (
+                    <div key={group.dateKey} className="space-y-2">
+                      <p className="text-xs font-semibold px-1" style={{ color: 'var(--text-secondary)' }}>
+                        {group.label}
+                      </p>
+                      <div
+                        className="rounded-[20px] border divide-y overflow-hidden"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)'
+                        }}
+                      >
+                        {group.items.map((tx) => {
+                          const isIncomingTransfer = tx.type === 'transfer' && tx.to_account_id === account.id;
+                          const isOutgoingTransfer = tx.type === 'transfer' && tx.account_id === account.id;
+                          const isPositive = tx.type === 'income' || isIncomingTransfer;
+                          const otherAcc = isIncomingTransfer
+                            ? accountMap.get(tx.account_id)
+                            : isOutgoingTransfer
+                              ? accountMap.get(tx.to_account_id)
+                              : null;
+
+                          return (
+                            <div
+                              key={`${tx.id}-${isIncomingTransfer ? 'in' : 'out'}`}
+                              className="flex items-center justify-between gap-3 px-3.5 py-3 hover:bg-white/[0.03] transition-colors"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onEditTransaction?.(tx)}
+                                className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                              >
+                                <div
+                                  className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                                  style={{
+                                    backgroundColor: tx.type === 'transfer'
+                                      ? 'rgba(59,130,246,0.12)'
+                                      : isPositive
+                                        ? 'var(--income-bg)'
+                                        : 'var(--danger-bg)',
+                                    borderColor: tx.type === 'transfer'
+                                      ? 'rgba(59,130,246,0.28)'
+                                      : isPositive
+                                        ? 'rgba(16,185,129,0.28)'
+                                        : 'rgba(244,63,94,0.28)',
+                                    color: tx.type === 'transfer'
+                                      ? '#60A5FA'
+                                      : isPositive
+                                        ? 'var(--income)'
+                                        : 'var(--danger-ink)'
+                                  }}
+                                >
+                                  {tx.type === 'transfer' ? (
+                                    <TransferIcon size={15} />
+                                  ) : isPositive ? (
+                                    <ArrowDownIcon size={15} />
+                                  ) : (
+                                    <ArrowUpIcon size={15} />
+                                  )}
+                                </div>
+
+                                <div className="min-w-0">
+                                  <p className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                                    {tx.note || tx.category || 'Transaksi'}
+                                  </p>
+                                  <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                                    {tx.type === 'transfer' && otherAcc
+                                      ? (isIncomingTransfer ? `Dari ${otherAcc.name}` : `Ke ${otherAcc.name}`)
+                                      : tx.category}
+                                  </p>
+                                </div>
+                              </button>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span
+                                  className="text-sm font-bold tabular-nums"
+                                  style={{ color: isPositive ? 'var(--income)' : 'var(--text-primary)' }}
+                                >
+                                  {hideBalances
+                                    ? '••••••'
+                                    : formatPlainAmount(
+                                        isPositive ? Math.abs(Number(tx.amount || 0)) : -Math.abs(Number(tx.amount || 0)),
+                                        { signed: true }
+                                      )}
+                                </span>
+                                {onDeleteTransaction && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteTransaction(tx.id)}
+                                    aria-label="Hapus transaksi"
+                                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-white/10 hover:text-rose-400"
+                                  >
+                                    <TrashIcon size={13} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Floating Bottom Drawer Action Bar: -> Transfer | + */}
         <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 p-4 flex items-center gap-2.5 bg-gradient-to-t from-[#121721] via-[#121721]/95 to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 p-4 sm:px-6 flex items-center justify-end bg-gradient-to-t from-[#121721] via-[#121721]/95 to-transparent"
         >
-          <button
-            type="button"
-            onClick={() => onOpenTransfer?.(account.id)}
-            className="pointer-events-auto flex-1 h-12 rounded-full font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-transform active:scale-[0.98]"
-            style={{ backgroundColor: '#F1F5F9', color: '#0F172A' }}
-          >
-            <TransferIcon size={17} />
-            <span>Transfer</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenAddTx?.(account.id)}
-            aria-label={`Catat transaksi di ${account.name}`}
-            className="pointer-events-auto w-12 h-12 rounded-full border flex items-center justify-center shadow-lg transition-transform active:scale-95"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-primary)'
-            }}
-          >
-            <PlusIcon size={20} />
-          </button>
+          <div className="pointer-events-auto flex items-center gap-2.5 w-full lg:w-[calc(58.333%-0.75rem)]">
+            <button
+              type="button"
+              onClick={() => onOpenTransfer?.(account.id)}
+              className="flex-1 h-12 rounded-full font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-transform active:scale-[0.98]"
+              style={{ backgroundColor: '#F1F5F9', color: '#0F172A' }}
+            >
+              <TransferIcon size={17} />
+              <span>Transfer</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenAddTx?.(account.id)}
+              aria-label={`Catat transaksi di ${account.name}`}
+              className="w-12 h-12 rounded-full border flex items-center justify-center shadow-lg transition-transform active:scale-95"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)'
+              }}
+            >
+              <PlusIcon size={20} />
+            </button>
+          </div>
         </div>
       </motion.div>
     </div>

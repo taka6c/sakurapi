@@ -171,8 +171,10 @@ export default function AppShell({
 
       {/* Main Content */}
       <main
-        className={`flex-1 w-full mx-auto px-4 sm:px-6 pb-28 ${
-          isOverviewHome ? 'max-w-lg pt-4 sm:pt-6' : 'max-w-6xl pt-4'
+        className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 pb-28 ${
+          isOverviewHome
+            ? 'max-w-md sm:max-w-xl md:max-w-4xl lg:max-w-6xl xl:max-w-7xl pt-4 sm:pt-6'
+            : 'max-w-6xl xl:max-w-7xl pt-4 sm:pt-5'
         } space-y-4`}
       >
         {settings?.demo_mode && (
@@ -279,7 +281,7 @@ export default function AppShell({
               exit={{ y: 36, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 360, damping: 30 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md rounded-t-[28px] sm:rounded-[28px] border p-5 space-y-4 shadow-2xl"
+              className="w-full max-w-md sm:max-w-xl rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 space-y-4 shadow-2xl"
               style={{
                 backgroundColor: '#131923',
                 borderColor: 'var(--border-subtle)',
@@ -311,7 +313,7 @@ export default function AppShell({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {[
                   {
                     id: 'transactions',
