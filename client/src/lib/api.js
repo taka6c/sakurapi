@@ -93,10 +93,10 @@ export const api = {
   contributeGoal: (id, body) => call(() => request(`/api/goals/${id}/contribute`, { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.contributeGoal(id, body)),
   deleteGoal: (id) => call(() => request(`/api/goals/${id}`, { method: 'DELETE' }), () => cloudApi.deleteGoal(id)),
 
-  getBills: () => cloudApi.getBills(),
-  createBill: (body) => cloudApi.createBill(body),
-  payBill: (id, accountId) => cloudApi.payBill(id, accountId),
-  deleteBill: (id) => cloudApi.deleteBill(id),
+  getBills: () => call(() => request('/api/bills'), () => cloudApi.getBills()),
+  createBill: (body) => call(() => request('/api/bills', { method: 'POST', body: JSON.stringify(body) }), () => cloudApi.createBill(body)),
+  payBill: (id, accountId) => call(() => request(`/api/bills/${id}/pay`, { method: 'POST', body: JSON.stringify({ account_id: accountId }) }), () => cloudApi.payBill(id, accountId)),
+  deleteBill: (id) => call(() => request(`/api/bills/${id}`, { method: 'DELETE' }), () => cloudApi.deleteBill(id)),
 
   getInsights: (paramsOrMonth) => call(
     () => {
@@ -127,5 +127,7 @@ export const api = {
   clearDemo: () => call(() => request('/api/settings/demo/clear', { method: 'POST' }), () => cloudApi.clearDemo()),
   resetAllData: () => call(() => request('/api/settings/reset-all', { method: 'POST' }), () => cloudApi.resetAllData()),
   reconcilePartnerDataAndZeroCash: () => cloudApi.reconcilePartnerDataAndZeroCash(),
-  reconcileWalletActualBalance: (accountId, actualBalance) => cloudApi.reconcileWalletActualBalance(accountId, actualBalance)
+  reconcileWalletActualBalance: (accountId, actualBalance) => cloudApi.reconcileWalletActualBalance(accountId, actualBalance),
+  exportFullBackup: () => cloudApi.exportFullBackup(),
+  restoreFullBackup: (backupObj) => cloudApi.restoreFullBackup(backupObj)
 };

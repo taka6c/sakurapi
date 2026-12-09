@@ -19,6 +19,7 @@ import {
   queueEncryptedDbSave,
   updateVaultSecrets
 } from './securityVault.js';
+import { recordErrorLog } from './errorTracker.js';
 
 const SHORT_MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
@@ -1990,6 +1991,7 @@ export const cloudApi = {
         settings: latestState.settings
       };
     } catch (err) {
+      recordErrorLog('cloudStore.syncSheets', err);
       const latestState = loadState();
       latestState.settings.sheets_last_error = err?.message || 'Sinkronisasi gagal.';
       saveState(latestState);
@@ -2458,6 +2460,79 @@ export const cloudApi = {
       account: acc,
       diff,
       dailyBudget: computeDailyBudgetStatus(state)
+    };
+  },
+
+  async exportFullBackup() {
+    const state = loadState();
+    const safeSettings = { ...(state.settings || {}) };
+    delete safeSettings.sheets_webhook_url;
+    delete safeSettings.sheets_api_token;
+    delete safeSettings.sheets_api_token_configured;
+    delete safeSettings.sheets_private_key;
+    delete safeSettings.sheets_service_email;
+    return {
+      app: 'RUMY WALLET',
+      version: 1,
+      exportedAt: nowIso(),
+      timezone: 'Asia/Jakarta',
+      data: {
+        accounts: state.accounts || [],
+        transactions: state.transactions || [],
+        budgets: state.budgets || [],
+        goals: state.goals || [],
+        bills: state.bills || [],
+        alarms: state.alarms || [],
+        settings: safeSettings
+      }
+    };
+  },
+
+  async restoreFullBackup(rawBackup) {
+    const payload = rawBackup?.data && typeof rawBackup.data === 'object' ? rawBackup.data : rawBackup;
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      (!Array.isArray(payload.accounts) && !Array.isArray(payload.transactions))
+    ) {
+      throw new Error('Format file backup JSON tidak valid. Pastikan file berasal dari Backup Lengkap RUMY WALLET.');
+    }
+
+    const current = loadState();
+    const secrets = getInMemorySecrets();
+    const normalized = normalizeStateShape({
+      accounts: Array.isArray(payload.accounts) ? payload.accounts : [],
+      transactions: Array.isArray(payload.transactions) ? payload.transactions : [],
+      budgets: Array.isArray(payload.budgets) ? payload.budgets : [],
+      goals: Array.isArray(payload.goals) ? payload.goals : [],
+      bills: Array.isArray(payload.bills) ? payload.bills : [],
+      alarms: Array.isArray(payload.alarms) ? payload.alarms : [],
+      settings: {
+        ...(current.settings || {}),
+        ...(payload.settings || {}),
+        sheets_mode: current.settings?.sheets_mode || 'apps_script',
+        sheets_webhook_url: secrets.webhookUrl || current.settings?.sheets_webhook_url || '',
+        sheets_auto_sync: current.settings?.sheets_auto_sync ?? true,
+        demo_mode: false
+      }
+    });
+
+    normalized.hydratedFromSheets = true;
+    normalized.dirtyLocal = true;
+    normalized.localWriteVersion = (Number(current.localWriteVersion) || 0) + 1;
+    saveState(normalized);
+    triggerCloudAutoSync();
+    await flushVaultWrites();
+
+    return {
+      ok: true,
+      restored: {
+        accounts: normalized.accounts.length,
+        transactions: normalized.transactions.length,
+        budgets: normalized.budgets.length,
+        goals: normalized.goals.length,
+        bills: normalized.bills.length
+      }
     };
   }
 };

@@ -5,6 +5,7 @@
   "description": "SakuRapi: Aplikasi asisten keuangan pribadi dengan pencatatan transaksi, budgeting, alarm batas harian, target tabungan, analisa dashboard, dan sinkronisasi Google Spreadsheet.",
   "scripts": {
     "install:all": "npm.cmd --prefix server install && npm.cmd --prefix client install",
+    "test": "node tests/run-tests.mjs",
     "dev": "node scripts/dev.mjs",
     "build": "npm.cmd --prefix client run build",
     "start": "node server/src/index.js"

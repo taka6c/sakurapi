@@ -68,6 +68,13 @@ app.use('/api', (req, res, next) => {
 
 // Lightweight per-IP rate limiter for API routes (180 requests / minute)
 const rateMap = new Map();
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, entry] of rateMap.entries()) {
+    if (now > entry.resetAt) rateMap.delete(ip);
+  }
+}, 5 * 60_000).unref();
+
 app.use('/api', (req, res, next) => {
   const ip = req.ip || 'local';
   const now = Date.now();
@@ -90,6 +97,7 @@ app.get('/api/health', (_req, res) => {
     app: 'SakuRapi API',
     date: getTodayDateString(),
     db: 'sqlite',
+    uptimeSec: Math.round(process.uptime()),
     time: new Date().toISOString()
   });
 });

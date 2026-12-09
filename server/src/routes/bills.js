@@ -74,6 +74,13 @@ router.post('/:id/pay', (req, res) => {
 
   const now = nowIso();
   const today = getTodayDateString();
+  const timePart = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  }).format(new Date());
   const tx = {
     id: newId(),
     type: 'expense',
@@ -83,7 +90,7 @@ router.post('/:id/pay', (req, res) => {
     to_account_id: null,
     goal_id: null,
     note: `Bayar ${bill.name}`,
-    occurred_at: `${today}T${now.slice(11)}`,
+    occurred_at: `${today}T${timePart}+07:00`,
     occurred_date: today
   };
 

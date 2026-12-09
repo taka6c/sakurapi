@@ -29,6 +29,11 @@ jobs:
         with:
           node-version: 22
 
+      - name: Run Automated Tests & Syntax Checks
+        run: |
+          npm test
+          node --check server/src/index.js server/src/db.js server/src/sheetsSync.js server/src/routes/settings.js server/src/routes/bills.js server/src/routes/transactions.js server/src/validators.js
+
       - name: Install & Build Frontend
         working-directory: ./client
         run: |

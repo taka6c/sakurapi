@@ -17,6 +17,7 @@ import {
   isVaultUnlocked
 } from '../lib/securityVault.js';
 import { BellAlarmIcon, CheckIcon, CloseIcon, CopyIcon, DownloadIcon, KeyIcon, LockIcon, PlusIcon, SyncIcon } from '../components/Icons.jsx';
+import { clearErrorLogs, formatErrorLogsReport, getErrorLogs } from '../lib/errorTracker.js';
 
 const QUICK_CUSTOM_PRESETS = [
   'Cicilan Motor Leasing',
@@ -41,6 +42,8 @@ export default function SettingsPage({
   onPullSheets,
   onLoadDemo,
   onClearDemo,
+  onExportFullBackup,
+  onRestoreFullBackup,
   onRequestResetAll,
   onNotify
 }) {
@@ -80,6 +83,12 @@ export default function SettingsPage({
   const [newPassInput, setNewPassInput] = useState('');
   const [confirmNewPassInput, setConfirmNewPassInput] = useState('');
   const [changingPass, setChangingPass] = useState(false);
+
+  // Backup / Restore & Diagnostic Error Logs
+  const [pendingRestore, setPendingRestore] = useState(null);
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const [diagnosticLogs, setDiagnosticLogs] = useState(() => getErrorLogs());
+  const [copiedLogs, setCopiedLogs] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [savingDaily, setSavingDaily] = useState(false);
@@ -1253,8 +1262,168 @@ export default function SettingsPage({
             style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
           >
             <DownloadIcon size={15} />
-            <span>Ekspor Semua Transaksi (.csv)</span>
+            <span>Ekspor Transaksi (.csv)</span>
           </button>
+          {onExportFullBackup && (
+            <button
+              type="button"
+              onClick={onExportFullBackup}
+              className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5"
+              style={{ backgroundColor: 'var(--sage-btn)' }}
+            >
+              <DownloadIcon size={15} />
+              <span>Unduh Backup Lengkap (.json)</span>
+            </button>
+          )}
+          {onRestoreFullBackup && (
+            <label
+              className="min-h-11 px-4 py-2 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            >
+              <span>Pulihkan dari Backup (.json)</span>
+              <input
+                type="file"
+                accept="application/json,.json"
+                className="sr-only"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    const text = await file.text();
+                    const parsed = JSON.parse(text);
+                    const dataObj = parsed?.data || parsed;
+                    if (!Array.isArray(dataObj?.accounts) && !Array.isArray(dataObj?.transactions)) {
+                      onNotify('File JSON bukan backup RUMY WALLET yang valid.', 'error');
+                      return;
+                    }
+                    setPendingRestore({ fileName: file.name, payload: parsed, counts: {
+                      accounts: (dataObj.accounts || []).length,
+                      transactions: (dataObj.transactions || []).length,
+                      budgets: (dataObj.budgets || []).length,
+                      goals: (dataObj.goals || []).length
+                    }});
+                  } catch {
+                    onNotify('Gagal membaca file backup JSON.', 'error');
+                  }
+                }}
+              />
+            </label>
+          )}
+        </div>
+
+        {pendingRestore && (
+          <div
+            className="rounded-2xl p-4 border space-y-2.5"
+            style={{ backgroundColor: 'var(--warning-bg)', borderColor: 'var(--warning)', color: 'var(--warning-ink)' }}
+          >
+            <p className="text-xs font-bold">
+              Konfirmasi Pemulihan Data dari &quot;{pendingRestore.fileName}&quot;
+            </p>
+            <p className="text-xs">
+              Data saat ini akan diganti dengan {pendingRestore.counts.accounts} dompet, {pendingRestore.counts.transactions} transaksi, {pendingRestore.counts.budgets} anggaran, dan {pendingRestore.counts.goals} target tabungan (koneksi Google Sheets tetap dipertahankan).
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={restoringBackup}
+                onClick={async () => {
+                  setRestoringBackup(true);
+                  try {
+                    await onRestoreFullBackup(pendingRestore.payload);
+                    setPendingRestore(null);
+                  } catch (err) {
+                    onNotify(err?.message || 'Pemulihan backup gagal.', 'error');
+                  } finally {
+                    setRestoringBackup(false);
+                  }
+                }}
+                className="min-h-10 px-4 py-1.5 rounded-xl text-xs font-bold text-white disabled:opacity-60"
+                style={{ backgroundColor: 'var(--sage-btn)' }}
+              >
+                {restoringBackup ? 'Memulihkan...' : 'Ya, Pulihkan Data Sekarang'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingRestore(null)}
+                className="min-h-10 px-4 py-1.5 rounded-xl text-xs font-semibold border"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Diagnostic Error Tracking Panel */}
+        <div
+          className="rounded-2xl p-4 border space-y-2.5"
+          style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                Log Diagnostik &amp; Pelacakan Error ({diagnosticLogs.length})
+              </p>
+              <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                Menangkap error UI dan kegagalan sinkronisasi secara aman tanpa menyimpan URL/Token rahasia
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setDiagnosticLogs(getErrorLogs())}
+                className="min-h-9 px-3 rounded-xl text-xs font-semibold border"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              >
+                Segarkan
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(formatErrorLogsReport());
+                  setCopiedLogs(true);
+                  setTimeout(() => setCopiedLogs(false), 2000);
+                  onNotify('Log diagnostik disalin ke clipboard.', 'info');
+                }}
+                className="min-h-9 px-3 rounded-xl text-xs font-bold text-white"
+                style={{ backgroundColor: 'var(--sage-btn)' }}
+              >
+                {copiedLogs ? 'Log Tersalin' : 'Salin Log'}
+              </button>
+              {diagnosticLogs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearErrorLogs();
+                    setDiagnosticLogs([]);
+                    onNotify('Log diagnostik dibersihkan.', 'info');
+                  }}
+                  className="min-h-9 px-3 rounded-xl text-xs font-semibold border"
+                  style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--danger-ink)' }}
+                >
+                  Bersihkan
+                </button>
+              )}
+            </div>
+          </div>
+          {diagnosticLogs.length === 0 ? (
+            <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+              Tidak ada error tercatat pada sesi ini.
+            </p>
+          ) : (
+            <ul className="space-y-1.5 max-h-40 overflow-y-auto text-[11px] font-mono">
+              {diagnosticLogs.slice(0, 10).map((log) => (
+                <li
+                  key={log.id}
+                  className="rounded-xl px-3 py-2 border"
+                  style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                >
+                  <span className="font-bold text-rose-400">[{log.timeWib}] ({log.source})</span> {log.message}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs" style={{ color: 'var(--text-secondary)' }}>

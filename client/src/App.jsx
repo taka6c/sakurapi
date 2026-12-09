@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { api } from './lib/api.js';
 import {
@@ -7,7 +7,8 @@ import {
   lockVault
 } from './lib/securityVault.js';
 import { resetSessionHydration } from './lib/cloudStore.js';
-import { formatRp, getCurrentMonth } from './lib/formatters.js';
+import { recordErrorLog } from './lib/errorTracker.js';
+import { formatRp, getCurrentMonth, getTodayDate } from './lib/formatters.js';
 import {
   notifyBrowserAlarm,
   playAlarmSound,
@@ -20,16 +21,13 @@ import SecurityGate from './components/SecurityGate.jsx';
 import { ErrorState, LoadingState, Modal } from './components/StateViews.jsx';
 import QuickLogModal from './components/QuickLogModal.jsx';
 import AccountModal from './components/AccountModal.jsx';
-import DailyAlarmModal from './components/DailyAlarmModal.jsx';
-import MutationImportModal from './components/MutationImportModal.jsx';
-import WalletHistoryModal from './components/WalletHistoryModal.jsx';
 import WalletPage from './pages/WalletPage.jsx';
-import BudgetsPage from './pages/BudgetsPage.jsx';
-import GoalsPage from './pages/GoalsPage.jsx';
-import InsightsPage from './pages/InsightsPage.jsx';
-import TransactionsPage from './pages/TransactionsPage.jsx';
-import SettingsPage from './pages/SettingsPage.jsx';
 import { CloseIcon } from './components/Icons.jsx';
+
+const DailyAlarmModal = lazy(() => import('./components/DailyAlarmModal.jsx'));
+const MutationImportModal = lazy(() => import('./components/MutationImportModal.jsx'));
+const WalletHistoryModal = lazy(() => import('./components/WalletHistoryModal.jsx'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'));
 
 const IDLE_LOCK_MS = 15 * 60 * 1000;
 
@@ -196,8 +194,8 @@ export default function App() {
         if (active && res && !res.skipped) {
           await refreshAll(month, insightsFilter);
         }
-      } catch {
-        // silent retry next focus/interval
+      } catch (err) {
+        recordErrorLog('App.backgroundPull', err, { level: 'warn' });
       }
     }
     const onFocusOrVisible = () => {
@@ -482,6 +480,28 @@ export default function App() {
     notify('Seluruh data contoh telah dibersihkan.', 'success');
   }
 
+  async function handleExportFullBackup() {
+    const snapshot = await api.exportFullBackup();
+    const json = JSON.stringify(snapshot, null, 2);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rumy-wallet-backup-${getTodayDate()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify(`Backup lengkap diunduh (${snapshot.data?.transactions?.length || 0} transaksi, ${snapshot.data?.accounts?.length || 0} dompet).`, 'success');
+  }
+
+  async function handleRestoreFullBackup(rawBackup) {
+    const res = await api.restoreFullBackup(rawBackup);
+    await refreshAll(month);
+    notify(
+      `Pemulihan berhasil: ${res.restored?.accounts || 0} dompet, ${res.restored?.transactions || 0} transaksi, ${res.restored?.budgets || 0} anggaran, ${res.restored?.goals || 0} target.`,
+      'success'
+    );
+  }
+
   async function handleConfirmResetAll() {
     setResetting(true);
     try {
@@ -603,22 +623,26 @@ export default function App() {
               )}
 
               {activeTab === 'settings' && (
-                <SettingsPage
-                  settings={settings}
-                  transactions={transactions}
-                  alarms={alarms}
-                  onSaveSettings={handleSaveSettings}
-                  onAddCustomCategory={handleAddCustomCategory}
-                  onRemoveCustomCategory={handleRemoveCustomCategory}
-                  onSetupCoupleWallets={handleSetupCoupleWallets}
-                  onTestAlarm={handleTestAlarm}
-                  onSyncNow={handleSyncNow}
-                  onPullSheets={handlePullSheets}
-                  onLoadDemo={handleLoadDemo}
-                  onClearDemo={handleClearDemo}
-                  onRequestResetAll={() => setResetModalOpen(true)}
-                  onNotify={notify}
-                />
+                <Suspense fallback={<LoadingState label="Memuat halaman pengaturan..." />}>
+                  <SettingsPage
+                    settings={settings}
+                    transactions={transactions}
+                    alarms={alarms}
+                    onSaveSettings={handleSaveSettings}
+                    onAddCustomCategory={handleAddCustomCategory}
+                    onRemoveCustomCategory={handleRemoveCustomCategory}
+                    onSetupCoupleWallets={handleSetupCoupleWallets}
+                    onTestAlarm={handleTestAlarm}
+                    onSyncNow={handleSyncNow}
+                    onPullSheets={handlePullSheets}
+                    onLoadDemo={handleLoadDemo}
+                    onClearDemo={handleClearDemo}
+                    onExportFullBackup={handleExportFullBackup}
+                    onRestoreFullBackup={handleRestoreFullBackup}
+                    onRequestResetAll={() => setResetModalOpen(true)}
+                    onNotify={notify}
+                  />
+                </Suspense>
               )}
             </motion.div>
           </AnimatePresence>
@@ -648,42 +672,50 @@ export default function App() {
         onDelete={handleDeleteAccount}
       />
 
-      <MutationImportModal
-        open={importModalOpen}
-        accounts={accounts}
-        existingTransactions={transactions}
-        settings={settings}
-        onClose={() => setImportModalOpen(false)}
-        onImportBatch={handleImportMutationsBatch}
-      />
+      <Suspense fallback={null}>
+        {importModalOpen && (
+          <MutationImportModal
+            open={importModalOpen}
+            accounts={accounts}
+            existingTransactions={transactions}
+            settings={settings}
+            onClose={() => setImportModalOpen(false)}
+            onImportBatch={handleImportMutationsBatch}
+          />
+        )}
 
-      <WalletHistoryModal
-        account={historyAccount}
-        accounts={accounts}
-        transactions={transactions}
-        hideBalances={hideBalances}
-        onClose={() => setHistoryAccount(null)}
-        onEditTransaction={(tx) => {
-          setHistoryAccount(null);
-          handleEditTransaction(tx);
-        }}
-        onDeleteTransaction={handleDeleteTransaction}
-      />
+        {historyAccount && (
+          <WalletHistoryModal
+            account={historyAccount}
+            accounts={accounts}
+            transactions={transactions}
+            hideBalances={hideBalances}
+            onClose={() => setHistoryAccount(null)}
+            onEditTransaction={(tx) => {
+              setHistoryAccount(null);
+              handleEditTransaction(tx);
+            }}
+            onDeleteTransaction={handleDeleteTransaction}
+          />
+        )}
 
-      <DailyAlarmModal
-        open={alarmModalOpen}
-        dailyBudget={dailyBudget}
-        onClose={() => {
-          stopAlarmSound();
-          setAlarmModalOpen(false);
-        }}
-        onMuteToday={handleMuteToday}
-        onOpenSettings={() => {
-          stopAlarmSound();
-          setAlarmModalOpen(false);
-          setActiveTab('settings');
-        }}
-      />
+        {alarmModalOpen && (
+          <DailyAlarmModal
+            open={alarmModalOpen}
+            dailyBudget={dailyBudget}
+            onClose={() => {
+              stopAlarmSound();
+              setAlarmModalOpen(false);
+            }}
+            onMuteToday={handleMuteToday}
+            onOpenSettings={() => {
+              stopAlarmSound();
+              setAlarmModalOpen(false);
+              setActiveTab('settings');
+            }}
+          />
+        )}
+      </Suspense>
 
       <Modal
         open={resetModalOpen}
