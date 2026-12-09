@@ -28,7 +28,7 @@ assert.equal(fmt.formatTimeShort('2026-12-03T07:15:00.000Z'), '14:15');
 
 // --- 2. Security Vault Encryption, Migration, Pairing & CloudStore Concurrency ---
 const vault = await import('file:///' + process.cwd().replace(/\\/g, '/') + '/client/src/lib/securityVault.js');
-const { cloudApi, normalizeStateShape } = await import('file:///' + process.cwd().replace(/\\/g, '/') + '/client/src/lib/cloudStore.js');
+const { cloudApi, mergeStatesByTimestamp, normalizeStateShape } = await import('file:///' + process.cwd().replace(/\\/g, '/') + '/client/src/lib/cloudStore.js');
 const { buildAppsScriptWithToken } = await import('file:///' + process.cwd().replace(/\\/g, '/') + '/client/src/lib/appsScriptV2.js');
 const errTracker = await import('file:///' + process.cwd().replace(/\\/g, '/') + '/client/src/lib/errorTracker.js');
 
@@ -202,6 +202,9 @@ assert.equal(rl3.allowed, false);
 const revA = ctx.bumpSyncRevision();
 assert.ok(revA.length > 5);
 assert.equal(ctx.getSyncRevision(), revA);
+assert.equal(ctx.checkRevisionConflict(revA, false), null);
+assert.equal(ctx.checkRevisionConflict('stale-rev', false), revA);
+assert.equal(ctx.checkRevisionConflict('stale-rev', true), null);
 
 // --- 6. Client Revision Unchanged Short-Circuit ---
 let pullFetchMode = 'unchanged';
@@ -211,7 +214,7 @@ globalThis.fetch = async (_url, init) => {
     return {
       ok: true,
       status: 200,
-      text: async () => JSON.stringify({ ok: true, version: 'v2', scriptVersion: 'v2.2', revision: 'rev-101' })
+      text: async () => JSON.stringify({ ok: true, version: 'v2', scriptVersion: 'v2.3', revision: 'rev-101' })
     };
   }
   if (lastPayload.action === 'pull') {
@@ -219,7 +222,7 @@ globalThis.fetch = async (_url, init) => {
       return {
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ ok: true, version: 'v2', scriptVersion: 'v2.2', unchanged: true, revision: 'rev-101' })
+        text: async () => JSON.stringify({ ok: true, version: 'v2', scriptVersion: 'v2.3', unchanged: true, revision: 'rev-101' })
       };
     }
   }
@@ -233,5 +236,116 @@ assert.equal(pullUnchanged.skipped, true);
 assert.equal(pullUnchanged.unchanged, true);
 pullFetchMode = 'error';
 await assert.rejects(() => cloudApi.pullSheets({ force: true }), /Limit tercapai/);
+
+// --- 7. Multi-Device Smart Merge, Tombstone Deletion, & OCC CONFLICT Auto-Merge ---
+const mergedUnit = mergeStatesByTimestamp(
+  {
+    accounts: [{ id: 'a1', name: 'BCA Taka', balance: 500000, updated_at: '2026-12-09T10:00:00Z' }],
+    transactions: [
+      { id: 't-local', type: 'expense', amount: 20000, account_id: 'a1', category: 'Makan & Minum', occurred_date: '2026-12-09', updated_at: '2026-12-09T10:01:00Z' }
+    ],
+    budgets: [],
+    goals: [],
+    bills: [],
+    alarms: [],
+    deleted_tombstones: [{ key: 'tx:t-deleted', deletedAt: '2026-12-09T10:05:00Z' }]
+  },
+  {
+    accounts: [{ id: 'a1', name: 'BCA Taka', balance: 300000, updated_at: '2026-12-09T09:00:00Z' }],
+    transactions: [
+      { id: 't-remote', type: 'expense', amount: 30000, account_id: 'a1', category: 'Transportasi', occurred_date: '2026-12-09', updated_at: '2026-12-09T09:30:00Z' },
+      { id: 't-deleted', type: 'expense', amount: 99000, account_id: 'a1', category: 'Lainnya', occurred_date: '2026-12-09', updated_at: '2026-12-09T09:40:00Z' }
+    ],
+    budgets: [],
+    goals: [],
+    bills: [],
+    alarms: [],
+    deleted_tombstones: []
+  }
+);
+assert.equal(mergedUnit.accounts[0].balance, 500000);
+assert.equal(mergedUnit.transactions.some((t) => t.id === 't-local'), true);
+assert.equal(mergedUnit.transactions.some((t) => t.id === 't-remote'), true);
+assert.equal(mergedUnit.transactions.some((t) => t.id === 't-deleted'), false);
+
+// Simulate CONFLICT on full_sync -> auto-pull rev-200 -> merge -> retry push succeeding at rev-201
+let syncAttempt = 0;
+globalThis.fetch = async (_url, init) => {
+  const body = JSON.parse(init?.body || '{}');
+  if (body.action === 'full_sync') {
+    syncAttempt += 1;
+    if (syncAttempt === 1) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ ok: false, code: 'CONFLICT', revision: 'rev-200', error: 'Konflik' })
+      };
+    }
+    assert.equal(body.expected_revision, 'rev-200');
+    const syncedTxIds = (body.datasets?.Transaksi || []).map((r) => r[0]);
+    assert.ok(syncedTxIds.includes('tx-hp-b'));
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ ok: true, version: 'v2', scriptVersion: 'v2.3', revision: 'rev-201' })
+    };
+  }
+  if (body.action === 'pull') {
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        ok: true,
+        version: 'v2',
+        scriptVersion: 'v2.3',
+        revision: 'rev-200',
+        datasets: {
+          Dompet: [['acc-1', 'BCA Utama', 'BCA', 'bank', 5000000, 0, 'bca', '[Pemilik: Taka]', 1, '2026-12-09T09:00:00Z']],
+          Transaksi: [
+            ['tx-hp-b', '2026-12-09', '2026-12-09T09:15:00+07:00', 'expense', 45000, 'Ngopi & Jajan', 'acc-1', 'BCA Utama', '', '', 'Kopi HP B', 'synced', '2026-12-09T09:15:00Z']
+          ],
+          Anggaran: [],
+          Target_Tabungan: [],
+          Tenggat_Tagihan: [],
+          Pengaturan_Alarm: [],
+          Log_Alarm: []
+        }
+      })
+    };
+  }
+  return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true }) };
+};
+
+const conflictSyncRes = await cloudApi.syncSheets();
+assert.equal(conflictSyncRes.conflictMerged, true);
+assert.equal(conflictSyncRes.revision, 'rev-201');
+assert.equal(vault.hasRecoveryCheckpoint(), true);
+const postConflictTxs = await cloudApi.getTransactions();
+assert.ok(postConflictTxs.transactions.some((t) => t.id === 'tx-hp-b'));
+
+// --- 8. Rolling Checkpoint Restore & Diagnostics ---
+const diag = await cloudApi.getSyncDiagnostics();
+assert.equal(diag.hasRecoveryCheckpoint, true);
+assert.equal(diag.telemetry.conflictMergedCount, 1);
+assert.ok(diag.storageBytes > 100);
+
+await cloudApi.resetAllData();
+assert.equal((await cloudApi.getAccounts()).accounts.length, 0);
+const cpRestore = await cloudApi.restoreLatestCheckpoint();
+assert.equal(cpRestore.counts.accounts, 1);
+assert.equal((await cloudApi.getAccounts()).accounts[0].name, 'BCA Utama');
+
+// --- 9. Storage QuotaExceededError Handling ---
+const origSetItem = globalThis.localStorage.setItem;
+globalThis.localStorage.setItem = (k, v) => {
+  if (k === 'sakurapi_vault_v1') {
+    const qErr = new Error('Quota exceeded');
+    qErr.name = 'QuotaExceededError';
+    throw qErr;
+  }
+  return origSetItem(k, v);
+};
+await assert.rejects(() => cloudApi.updateSettings({ profile_name: 'Quota Test' }), /Kuota penyimpanan browser penuh/);
+globalThis.localStorage.setItem = origSetItem;
 
 console.log('ALL_PRODUCTION_TESTS_PASSED');

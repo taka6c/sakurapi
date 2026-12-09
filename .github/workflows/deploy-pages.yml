@@ -29,15 +29,19 @@ jobs:
         with:
           node-version: 22
 
-      - name: Run Automated Tests & Syntax Checks
+      - name: Install Dependencies (Deterministic Lockfiles)
+        run: |
+          npm --prefix server ci --omit=dev
+          npm --prefix client ci
+
+      - name: Run Automated Client & Server Tests
         run: |
           npm test
           node --check server/src/index.js server/src/db.js server/src/sheetsSync.js server/src/routes/settings.js server/src/routes/bills.js server/src/routes/transactions.js server/src/validators.js
 
-      - name: Install & Build Frontend
+      - name: Build Frontend Production Bundle
         working-directory: ./client
         run: |
-          npm install
           npm run build
           cp dist/index.html dist/404.html
           touch dist/.nojekyll

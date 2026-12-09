@@ -138,7 +138,7 @@ function isTokenAuthorized(provided) {
 }
 
 function doGet() {
-  return jsonOut({ ok: true, service: 'RUMY WALLET Connector', scriptVersion: 'v2.2', protected: true });
+  return jsonOut({ ok: true, service: 'RUMY WALLET Connector', scriptVersion: 'v2.3', protected: true });
 }
 
 function checkRateLimit(cacheKeyPrefix, limitCount, windowSec) {
@@ -178,6 +178,17 @@ function bumpSyncRevision() {
     // ignore storage write failure
   }
   return nextRev;
+}
+
+function checkRevisionConflict(expectedRev, forceOverwrite) {
+  if (forceOverwrite === true) return null;
+  var curRev = getSyncRevision();
+  if (!curRev) return null;
+  var exp = String(expectedRev || '').trim();
+  if (exp !== curRev) {
+    return curRev;
+  }
+  return null;
 }
 
 function doPost(e) {
@@ -221,8 +232,8 @@ function doPost(e) {
       return jsonOut({
         ok: true,
         version: 'v2',
-        scriptVersion: 'v2.2',
-        features: ['auth_token', 'rate_limit', 'lock_service', 'revision_cache'],
+        scriptVersion: 'v2.3',
+        features: ['auth_token', 'rate_limit', 'lock_service', 'revision_cache', 'conflict_occ'],
         revision: getSyncRevision(),
         rateLimitRemaining: authCheckRl.remaining,
         spreadsheetName: ss.getName(),
@@ -236,7 +247,7 @@ function doPost(e) {
         return jsonOut({
           ok: true,
           version: 'v2',
-          scriptVersion: 'v2.2',
+          scriptVersion: 'v2.3',
           unchanged: true,
           revision: curRevQuick
         });
@@ -254,6 +265,16 @@ function doPost(e) {
 
     try {
       if (action === 'full_sync') {
+        var conflictRev = checkRevisionConflict(payload.expected_revision, payload.force_overwrite);
+        if (conflictRev) {
+          return jsonOut({
+            ok: false,
+            code: 'CONFLICT',
+            revision: conflictRev,
+            scriptVersion: 'v2.3',
+            error: 'Terdapat pembaruan lebih baru di Google Spreadsheet dari perangkat lain.'
+          });
+        }
         var datasets = payload.datasets || {};
         var tabOrder = ['Dompet', 'Transaksi', 'Tenggat_Tagihan', 'Anggaran', 'Target_Tabungan', 'Pengaturan_Alarm', 'Log_Alarm'];
         for (var i = 0; i < tabOrder.length; i++) {
@@ -267,7 +288,7 @@ function doPost(e) {
         return jsonOut({
           ok: true,
           version: 'v2',
-          scriptVersion: 'v2.2',
+          scriptVersion: 'v2.3',
           revision: nextRev,
           syncedAt: new Date().toISOString()
         });
@@ -310,7 +331,7 @@ function doPost(e) {
         return jsonOut({
           ok: true,
           version: 'v2',
-          scriptVersion: 'v2.2',
+          scriptVersion: 'v2.3',
           unchanged: false,
           revision: curRev,
           datasets: out

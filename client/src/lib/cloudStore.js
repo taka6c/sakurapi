@@ -14,8 +14,12 @@ import {
   flushVaultWrites,
   getInMemoryDbState,
   getInMemorySecrets,
+  getVaultStorageUsageBytes,
+  hasRecoveryCheckpoint,
   isVaultUnlocked,
   queueEncryptedDbSave,
+  restoreRecoveryCheckpoint,
+  saveRecoveryCheckpoint,
   updateVaultSecrets
 } from './securityVault.js';
 import { recordErrorLog } from './errorTracker.js';
@@ -74,6 +78,7 @@ function getDefaultState() {
     goals: [],
     bills: [],
     alarms: [],
+    deleted_tombstones: [],
     dirtyLocal: false,
     localWriteVersion: 0,
     hydratedFromSheets: false,
@@ -103,6 +108,15 @@ function getDefaultState() {
       sheets_auto_sync: true,
       sheets_last_sync: '',
       sheets_last_error: '',
+      sheets_revision: '',
+      sheets_script_version: '',
+      sync_telemetry: {
+        successCount: 0,
+        failCount: 0,
+        conflictMergedCount: 0,
+        lastLatencyMs: 0,
+        lastErrorAt: ''
+      },
       demo_mode: false,
       custom_expense_categories: [],
       custom_income_categories: []
@@ -157,6 +171,7 @@ export function normalizeStateShape(parsed = {}) {
     budgets: normalizedBudgets,
     goals: normalizedGoals,
     bills: normalizedBills,
+    deleted_tombstones: Array.isArray(parsed.deleted_tombstones) ? parsed.deleted_tombstones.slice(-150) : [],
     settings: {
       ...def.settings,
       ...safeSettings,
@@ -168,10 +183,121 @@ export function normalizeStateShape(parsed = {}) {
       cleaned_tx_signatures: Array.isArray(safeSettings.cleaned_tx_signatures)
         ? safeSettings.cleaned_tx_signatures
         : [],
+      sync_telemetry: {
+        ...def.settings.sync_telemetry,
+        ...(safeSettings.sync_telemetry || {})
+      },
       sheets_webhook_url: safeSettings.sheets_webhook_url || '',
       sheets_mode: safeSettings.sheets_mode || 'apps_script'
     }
   };
+}
+
+function recordTombstone(state, prefix, id) {
+  if (!id) return;
+  const key = `${prefix}:${String(id)}`;
+  const existing = Array.isArray(state.deleted_tombstones) ? state.deleted_tombstones : [];
+  state.deleted_tombstones = [
+    ...existing.filter((t) => t?.key !== key),
+    { key, deletedAt: nowIso() }
+  ].slice(-150);
+}
+
+function parseMs(isoStr) {
+  const t = Date.parse(String(isoStr || ''));
+  return Number.isFinite(t) ? t : 0;
+}
+
+export function mergeStatesByTimestamp(localState, remoteState) {
+  const tombMap = new Map();
+  for (const t of [...(remoteState?.deleted_tombstones || []), ...(localState?.deleted_tombstones || [])]) {
+    if (!t?.key) continue;
+    const prev = tombMap.get(t.key);
+    const ts = parseMs(t.deletedAt);
+    if (!prev || ts >= prev.ms) {
+      tombMap.set(t.key, { key: t.key, deletedAt: t.deletedAt, ms: ts });
+    }
+  }
+
+  function mergeCollection(prefix, localArr = [], remoteArr = []) {
+    const map = new Map();
+    for (const item of remoteArr) {
+      if (item?.id) map.set(item.id, item);
+    }
+    for (const item of localArr) {
+      if (!item?.id) continue;
+      const cur = map.get(item.id);
+      if (!cur) {
+        map.set(item.id, item);
+      } else {
+        const localTs = parseMs(item.updated_at || item.created_at);
+        const remoteTs = parseMs(cur.updated_at || cur.created_at);
+        if (localTs >= remoteTs) {
+          map.set(item.id, item);
+        }
+      }
+    }
+    const merged = [];
+    for (const item of map.values()) {
+      const tomb = tombMap.get(`${prefix}:${item.id}`);
+      const itemTs = parseMs(item.updated_at || item.created_at);
+      if (tomb && tomb.ms > itemTs) {
+        continue;
+      }
+      merged.push(item);
+    }
+    return merged;
+  }
+
+  const mergedBudgetsRaw = mergeCollection('bud', localState?.budgets, remoteState?.budgets);
+  const budgetByMonthCat = new Map();
+  for (const b of mergedBudgetsRaw) {
+    const k = `${b.month}::${b.category}`;
+    const prev = budgetByMonthCat.get(k);
+    if (!prev || parseMs(b.updated_at || b.created_at) >= parseMs(prev.updated_at || prev.created_at)) {
+      budgetByMonthCat.set(k, b);
+    }
+  }
+
+  const mergedOwners = [];
+  for (const o of [...(remoteState?.settings?.wallet_owners || []), ...(localState?.settings?.wallet_owners || [])]) {
+    const clean = String(o || '').trim();
+    if (clean && !mergedOwners.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+      mergedOwners.push(clean);
+    }
+  }
+
+  const mergedExpCats = [...new Set([
+    ...(remoteState?.settings?.custom_expense_categories || []),
+    ...(localState?.settings?.custom_expense_categories || [])
+  ])];
+  const mergedIncCats = [...new Set([
+    ...(remoteState?.settings?.custom_income_categories || []),
+    ...(localState?.settings?.custom_income_categories || [])
+  ])];
+
+  return normalizeStateShape({
+    ...(localState || {}),
+    accounts: mergeCollection('acc', localState?.accounts, remoteState?.accounts),
+    transactions: mergeCollection('tx', localState?.transactions, remoteState?.transactions),
+    budgets: Array.from(budgetByMonthCat.values()),
+    goals: mergeCollection('goal', localState?.goals, remoteState?.goals),
+    bills: mergeCollection('bill', localState?.bills, remoteState?.bills),
+    alarms: mergeCollection('alarm', localState?.alarms, remoteState?.alarms).slice(0, 60),
+    deleted_tombstones: Array.from(tombMap.values())
+      .sort((a, b) => a.ms - b.ms)
+      .slice(-150)
+      .map(({ key, deletedAt }) => ({ key, deletedAt })),
+    dirtyLocal: true,
+    localWriteVersion: (Number(localState?.localWriteVersion) || 0) + 1,
+    settings: {
+      ...(remoteState?.settings || {}),
+      ...(localState?.settings || {}),
+      wallet_owners: mergedOwners.length > 0 ? mergedOwners : [...DEFAULT_WALLET_OWNERS],
+      custom_expense_categories: mergedExpCats,
+      custom_income_categories: mergedIncCats
+    }
+  });
 }
 
 function loadState() {
@@ -322,6 +448,12 @@ async function callAppsScriptDirect(webhookUrl, payload, overrideToken = '') {
     throw new Error(`Respon Apps Script tidak valid (HTTP ${res.status}). Pastikan akses Web App diset "Siapa saja" (Anyone).`);
   }
   if (!parsed.ok) {
+    if (parsed.code === 'CONFLICT') {
+      const conflictErr = new Error(parsed.error || 'Terdapat perubahan lebih baru di Google Sheets.');
+      conflictErr.code = 'CONFLICT';
+      conflictErr.revision = parsed.revision || '';
+      throw conflictErr;
+    }
     if (parsed.code === 'UNAUTHORIZED') {
       throw new Error('Akses ditolak Google Apps Script: Token Rahasia belum cocok dengan Code.gs. Perbarui Code.gs & Deploy versi baru dari menu Pengaturan.');
     }
@@ -415,7 +547,8 @@ function buildDatasets(state) {
       ['daily_alarm_volume', String(Number(state.settings?.daily_alarm_volume ?? 0.8)), 'Volume Alarm', nowIso()],
       ['daily_alarm_muted_date', state.settings?.daily_alarm_muted_date || '', 'Tanggal Alarm Dimatikan', nowIso()],
       ['custom_expense_categories', JSON.stringify(Array.isArray(state.settings?.custom_expense_categories) ? state.settings.custom_expense_categories : []), 'Kategori Pengeluaran Custom', nowIso()],
-      ['custom_income_categories', JSON.stringify(Array.isArray(state.settings?.custom_income_categories) ? state.settings.custom_income_categories : []), 'Kategori Pemasukan Custom', nowIso()]
+      ['custom_income_categories', JSON.stringify(Array.isArray(state.settings?.custom_income_categories) ? state.settings.custom_income_categories : []), 'Kategori Pemasukan Custom', nowIso()],
+      ['deleted_tombstones', JSON.stringify(Array.isArray(state.deleted_tombstones) ? state.deleted_tombstones.slice(-150) : []), 'Catatan Penghapusan Anti-Bentrok', nowIso()]
     ],
     Log_Alarm: [
       [
@@ -786,6 +919,247 @@ function reconcilePartnerDataInternal(state) {
   };
 }
 
+function applyRemoteDatasetsToState(state, res = {}) {
+  const datasets = res.datasets || {};
+  const now = nowIso();
+  const today = getTodayDate();
+  const fallbackMonth = getCurrentMonth();
+
+  const dompetRows = Array.isArray(datasets.Dompet) ? datasets.Dompet : [];
+  const goalRows = Array.isArray(datasets.Target_Tabungan) ? datasets.Target_Tabungan : [];
+  const budgetRows = Array.isArray(datasets.Anggaran) ? datasets.Anggaran : [];
+  const txRows = Array.isArray(datasets.Transaksi) ? datasets.Transaksi : [];
+  const billRows = Array.isArray(datasets.Tenggat_Tagihan) ? datasets.Tenggat_Tagihan : [];
+  const settingRows = Array.isArray(datasets.Pengaturan_Alarm) ? datasets.Pengaturan_Alarm : [];
+  const alarmRows = Array.isArray(datasets.Log_Alarm) ? datasets.Log_Alarm : [];
+  const isV2Remote = res.version === 'v2' || settingRows.length > 0;
+
+  if (res.revision) {
+    state.settings.sheets_revision = String(res.revision);
+  }
+  if (res.scriptVersion || res.version) {
+    state.settings.sheets_script_version = String(res.scriptVersion || res.version);
+  }
+
+  if (
+    dompetRows.length > 0 ||
+    txRows.length > 0 ||
+    goalRows.length > 0 ||
+    budgetRows.length > 0 ||
+    billRows.length > 0 ||
+    settingRows.length > 0 ||
+    alarmRows.length > 0
+  ) {
+    const defaultOwner = state.settings?.wallet_owners?.[0] || 'Taka';
+    state.accounts = dompetRows
+      .filter((r) => r[0] && r[1])
+      .map((r, i) => {
+        const decoded = decodeOwnerFromNote(String(r[7] || ''), defaultOwner);
+        if (decoded.owner && !state.settings.wallet_owners.some((o) => o.toLowerCase() === decoded.owner.toLowerCase())) {
+          state.settings.wallet_owners.push(decoded.owner);
+        }
+        return {
+          id: String(r[0]),
+          name: String(r[1]),
+          owner: decoded.owner,
+          provider: String(r[2] || ''),
+          type: ['bank', 'ewallet', 'cash', 'credit', 'savings'].includes(r[3]) ? r[3] : 'bank',
+          balance: Number(r[4]) || 0,
+          credit_limit: Number(r[5]) || 0,
+          color_theme: String(r[6] || 'sage'),
+          note: decoded.note,
+          sort_order: Number(r[8]) || i + 1,
+          is_demo: 0,
+          created_at: now,
+          updated_at: String(r[9] || now)
+        };
+      });
+
+    const cloudHasSettingsRow =
+      settingRows.length > 0 ||
+      alarmRows.some((r) => String(r[0] || '') === '__RUMY_SETTINGS__');
+
+    if (goalRows.length > 0 || (isV2Remote && cloudHasSettingsRow)) {
+      state.goals = goalRows
+        .filter((r) => r[0] && r[1])
+        .map((r) => ({
+          id: String(r[0]),
+          name: String(r[1]),
+          icon: String(r[2] || 'shield'),
+          color: String(r[3] || 'sage'),
+          target_amount: Math.max(1, Number(r[4]) || 1),
+          saved_amount: Math.max(0, Number(r[5]) || 0),
+          deadline: r[6] ? normalizeJakartaDate(r[6], '') : '',
+          priority: ['tinggi', 'sedang', 'rendah'].includes(r[7]) ? r[7] : 'sedang',
+          status: ['active', 'completed', 'archived'].includes(r[8]) ? r[8] : 'active',
+          note: String(r[9] || ''),
+          is_demo: 0,
+          created_at: now,
+          updated_at: String(r[10] || now)
+        }));
+    } else if ((state.goals || []).length > 0) {
+      state.dirtyLocal = true;
+    }
+
+    if (budgetRows.length > 0 || (isV2Remote && cloudHasSettingsRow)) {
+      state.budgets = budgetRows
+        .filter((r) => r[0] && r[1] && r[2])
+        .map((r) => ({
+          id: String(r[0]),
+          month: normalizeJakartaMonth(r[1], fallbackMonth),
+          category: String(r[2]),
+          amount_limit: Math.max(1, Number(r[3]) || 1),
+          is_demo: 0,
+          created_at: now,
+          updated_at: String(r[4] || now)
+        }));
+    } else if ((state.budgets || []).length > 0) {
+      state.dirtyLocal = true;
+    }
+
+    state.transactions = txRows
+      .filter((r) => r[0] && r[6])
+      .map((r) => {
+        const occurredDate = normalizeJakartaDate(r[1], today);
+        return {
+          id: String(r[0]),
+          type: ['expense', 'income', 'transfer', 'savings'].includes(r[3]) ? r[3] : 'expense',
+          amount: Math.max(1, Number(r[4]) || 1),
+          category: String(r[5] || 'Lainnya'),
+          account_id: String(r[6]),
+          to_account_id: r[8] ? String(r[8]) : null,
+          goal_id: r[9] ? String(r[9]) : null,
+          note: String(r[10] || ''),
+          occurred_date: occurredDate,
+          occurred_at: String(r[2] || `${occurredDate}T12:00:00+07:00`),
+          sync_status: 'synced',
+          is_demo: 0,
+          created_at: now,
+          updated_at: String(r[12] || now)
+        };
+      });
+
+    const parsedBills = [];
+    const parsedAlarms = [];
+    let hasSettingsSnapshot = false;
+
+    if (settingRows.length > 0) {
+      const remoteMap = {};
+      for (const sr of settingRows) {
+        const k = String(sr[0] || '').trim();
+        const v = sr[1];
+        if (!k) continue;
+        if (k === 'daily_budget_limit' || k === 'daily_alarm_volume') {
+          remoteMap[k] = Number(v) || 0;
+        } else if (k === 'daily_alarm_enabled' || k === 'daily_alarm_warning_80') {
+          remoteMap[k] = String(v).toLowerCase() === 'true';
+        } else if (k === 'daily_alarm_muted_date') {
+          remoteMap[k] = v ? normalizeJakartaDate(v, '') : '';
+        } else if (k === 'deleted_tombstones') {
+          try {
+            const tombs = JSON.parse(String(v));
+            if (Array.isArray(tombs)) {
+              state.deleted_tombstones = tombs.slice(-150);
+            }
+          } catch {
+            // ignore
+          }
+        } else if (k === 'wallet_owners' || k === 'owner_phones' || k === 'custom_expense_categories' || k === 'custom_income_categories') {
+          try {
+            remoteMap[k] = JSON.parse(String(v));
+          } catch {
+            // ignore
+          }
+        } else {
+          remoteMap[k] = String(v ?? '');
+        }
+      }
+      const activeSecrets = getInMemorySecrets();
+      state.settings = {
+        ...state.settings,
+        ...remoteMap,
+        sheets_webhook_url: activeSecrets.webhookUrl || state.settings.sheets_webhook_url || '',
+        sheets_mode: state.settings.sheets_mode || 'apps_script'
+      };
+      hasSettingsSnapshot = true;
+    }
+
+    if (billRows.length > 0) {
+      for (const br of billRows) {
+        if (!br[0] || !br[1]) continue;
+        parsedBills.push({
+          id: String(br[0]),
+          name: String(br[1]),
+          amount: Math.max(1, Number(br[2]) || 1),
+          due_date: normalizeJakartaDate(br[3], ''),
+          category: String(br[4] || 'Cicilan & Leasing'),
+          account_id: String(br[5] || ''),
+          recurring: br[6] === 'once' ? 'once' : 'monthly',
+          status: br[7] === 'paid' ? 'paid' : 'unpaid',
+          last_paid_date: br[8] ? normalizeJakartaDate(br[8], '') : '',
+          note: String(br[9] || ''),
+          created_at: now,
+          updated_at: String(br[10] || now)
+        });
+      }
+    }
+
+    for (const r of alarmRows) {
+      const rowId = String(r[0] || '');
+      if (!rowId) continue;
+      if (rowId === '__RUMY_SETTINGS__') {
+        if (!hasSettingsSnapshot) {
+          try {
+            const remoteSettings = JSON.parse(String(r[4] || '{}'));
+            const activeSecrets = getInMemorySecrets();
+            state.settings = {
+              ...state.settings,
+              ...remoteSettings,
+              sheets_webhook_url: activeSecrets.webhookUrl || state.settings.sheets_webhook_url || '',
+              sheets_mode: state.settings.sheets_mode || 'apps_script'
+            };
+            hasSettingsSnapshot = true;
+          } catch {
+            // ignore malformed settings json
+          }
+        }
+      } else if (rowId.startsWith('__RUMY_BILL__:')) {
+        if (billRows.length === 0) {
+          try {
+            const billObj = JSON.parse(String(r[4] || '{}'));
+            if (billObj && billObj.id && billObj.name) {
+              parsedBills.push({
+                ...billObj,
+                due_date: normalizeJakartaDate(billObj.due_date, ''),
+                last_paid_date: billObj.last_paid_date ? normalizeJakartaDate(billObj.last_paid_date, '') : ''
+              });
+            }
+          } catch {
+            // ignore malformed bill json
+          }
+        }
+      } else {
+        parsedAlarms.push({
+          id: rowId,
+          triggered_date: normalizeJakartaDate(r[1], ''),
+          daily_limit: Number(r[2]) || 0,
+          spent_amount: Number(r[3]) || 0,
+          transaction_id: String(r[4] || ''),
+          acknowledged: String(r[5] || '').toLowerCase() === 'ya',
+          created_at: String(r[6] || now)
+        });
+      }
+    }
+
+    if (parsedBills.length > 0 || (isV2Remote && hasSettingsSnapshot)) {
+      state.bills = parsedBills;
+    } else if ((state.bills || []).length > 0 || Number(state.settings?.daily_budget_limit || 150000) !== 150000) {
+      state.dirtyLocal = true;
+    }
+    state.alarms = parsedAlarms;
+  }
+}
+
 export const cloudApi = {
   async getAccounts() {
     await ensureHydratedFromSheets();
@@ -921,6 +1295,12 @@ export const cloudApi = {
 
   async deleteAccount(id) {
     const state = loadState();
+    const removedTxs = state.transactions.filter((tx) => tx.account_id === id || tx.to_account_id === id);
+    for (const tx of removedTxs) {
+      if (!tx.is_demo) recordTombstone(state, 'tx', tx.id);
+    }
+    const targetAcc = state.accounts.find((a) => a.id === id);
+    if (targetAcc && !targetAcc.is_demo) recordTombstone(state, 'acc', id);
     state.transactions = state.transactions.filter((tx) => tx.account_id !== id && tx.to_account_id !== id);
     state.accounts = state.accounts.filter((a) => a.id !== id);
     saveState(state);
@@ -1146,6 +1526,7 @@ export const cloudApi = {
     const existing = state.transactions.find((t) => t.id === id);
     if (!existing) throw new Error('Transaksi tidak ditemukan.');
     applyTransactionBalance(state, existing, -1);
+    if (!existing.is_demo) recordTombstone(state, 'tx', id);
     state.transactions = state.transactions.filter((t) => t.id !== id);
     saveState(state);
     triggerCloudAutoSync();
@@ -1340,6 +1721,8 @@ export const cloudApi = {
 
   async deleteBudget(id) {
     const state = loadState();
+    const existing = state.budgets.find((b) => b.id === id);
+    if (existing && !existing.is_demo) recordTombstone(state, 'bud', id);
     state.budgets = state.budgets.filter((b) => b.id !== id);
     saveState(state);
     triggerCloudAutoSync();
@@ -1476,6 +1859,8 @@ export const cloudApi = {
 
   async deleteGoal(id) {
     const state = loadState();
+    const existing = state.goals.find((g) => g.id === id);
+    if (existing && !existing.is_demo) recordTombstone(state, 'goal', id);
     state.goals = state.goals.filter((g) => g.id !== id);
     saveState(state);
     triggerCloudAutoSync();
@@ -1599,6 +1984,7 @@ export const cloudApi = {
 
   async deleteBill(id) {
     const state = loadState();
+    recordTombstone(state, 'bill', id);
     state.bills = (state.bills || []).filter((b) => b.id !== id);
     saveState(state);
     triggerCloudAutoSync();
@@ -1964,16 +2350,20 @@ export const cloudApi = {
     };
   },
 
-  async syncSheets() {
+  async syncSheets({ forceOverwrite = false, _conflictRetried = false } = {}) {
     const snapshot = loadState();
     const syncedIds = new Set(snapshot.transactions.map((tx) => tx.id));
     const datasets = buildDatasets(snapshot);
+    const t0 = Date.now();
     try {
       const res = await callAppsScriptDirect(snapshot.settings.sheets_webhook_url, {
         action: 'full_sync',
+        expected_revision: snapshot.settings?.sheets_revision || '',
+        force_overwrite: Boolean(forceOverwrite),
         datasets
       });
       const syncedAt = nowIso();
+      const latencyMs = Math.max(1, Date.now() - t0);
       // Re-load latest state after async network call so writes created while syncing are never overwritten
       const latestState = loadState();
       latestState.transactions = latestState.transactions.map((tx) =>
@@ -1990,6 +2380,14 @@ export const cloudApi = {
       if (res.scriptVersion || res.version) {
         latestState.settings.sheets_script_version = String(res.scriptVersion || res.version);
       }
+      const prevTel = latestState.settings.sync_telemetry || {};
+      latestState.settings.sync_telemetry = {
+        successCount: (Number(prevTel.successCount) || 0) + 1,
+        failCount: Number(prevTel.failCount) || 0,
+        conflictMergedCount: Number(prevTel.conflictMergedCount) || 0,
+        lastLatencyMs: latencyMs,
+        lastErrorAt: prevTel.lastErrorAt || ''
+      };
       lastPullAt = Date.now();
       saveState(latestState);
       await flushVaultWrites();
@@ -1997,6 +2395,7 @@ export const cloudApi = {
         ok: true,
         syncedAt,
         revision: res.revision || '',
+        conflictMerged: _conflictRetried,
         counts: {
           Transaksi: datasets.Transaksi.length,
           Dompet: datasets.Dompet.length,
@@ -2007,9 +2406,43 @@ export const cloudApi = {
         settings: latestState.settings
       };
     } catch (err) {
+      if (err?.code === 'CONFLICT' && !_conflictRetried) {
+        await saveRecoveryCheckpoint('conflict_merge');
+        const remoteRes = await callAppsScriptDirect(snapshot.settings.sheets_webhook_url, {
+          action: 'pull',
+          skip_if_unchanged: false
+        });
+        const remoteState = normalizeStateShape({});
+        applyRemoteDatasetsToState(remoteState, remoteRes);
+        const latestLocal = loadState();
+        const merged = mergeStatesByTimestamp(latestLocal, remoteState);
+        merged.settings.sheets_revision = String(remoteRes.revision || err.revision || '');
+        if (remoteRes.scriptVersion || remoteRes.version) {
+          merged.settings.sheets_script_version = String(remoteRes.scriptVersion || remoteRes.version);
+        }
+        const prevTel = merged.settings.sync_telemetry || {};
+        merged.settings.sync_telemetry = {
+          successCount: Number(prevTel.successCount) || 0,
+          failCount: Number(prevTel.failCount) || 0,
+          conflictMergedCount: (Number(prevTel.conflictMergedCount) || 0) + 1,
+          lastLatencyMs: Number(prevTel.lastLatencyMs) || 0,
+          lastErrorAt: prevTel.lastErrorAt || ''
+        };
+        saveState(merged);
+        await flushVaultWrites();
+        return cloudApi.syncSheets({ forceOverwrite: false, _conflictRetried: true });
+      }
       recordErrorLog('cloudStore.syncSheets', err);
       const latestState = loadState();
+      const prevTel = latestState.settings.sync_telemetry || {};
       latestState.settings.sheets_last_error = err?.message || 'Sinkronisasi gagal.';
+      latestState.settings.sync_telemetry = {
+        successCount: Number(prevTel.successCount) || 0,
+        failCount: (Number(prevTel.failCount) || 0) + 1,
+        conflictMergedCount: Number(prevTel.conflictMergedCount) || 0,
+        lastLatencyMs: Number(prevTel.lastLatencyMs) || 0,
+        lastErrorAt: nowIso()
+      };
       saveState(latestState);
       await flushVaultWrites();
       throw err;
@@ -2064,237 +2497,7 @@ export const cloudApi = {
     }
 
     lastPullAt = Date.now();
-    if (res.revision) {
-      state.settings.sheets_revision = String(res.revision);
-    }
-    if (res.scriptVersion || res.version) {
-      state.settings.sheets_script_version = String(res.scriptVersion || res.version);
-    }
-    const datasets = res.datasets || {};
-    const now = nowIso();
-    const today = getTodayDate();
-    const fallbackMonth = getCurrentMonth();
-
-    const dompetRows = Array.isArray(datasets.Dompet) ? datasets.Dompet : [];
-    const goalRows = Array.isArray(datasets.Target_Tabungan) ? datasets.Target_Tabungan : [];
-    const budgetRows = Array.isArray(datasets.Anggaran) ? datasets.Anggaran : [];
-    const txRows = Array.isArray(datasets.Transaksi) ? datasets.Transaksi : [];
-    const billRows = Array.isArray(datasets.Tenggat_Tagihan) ? datasets.Tenggat_Tagihan : [];
-    const settingRows = Array.isArray(datasets.Pengaturan_Alarm) ? datasets.Pengaturan_Alarm : [];
-    const alarmRows = Array.isArray(datasets.Log_Alarm) ? datasets.Log_Alarm : [];
-    const isV2Remote = res.version === 'v2' || settingRows.length > 0;
-
-    if (
-      dompetRows.length > 0 ||
-      txRows.length > 0 ||
-      goalRows.length > 0 ||
-      budgetRows.length > 0 ||
-      billRows.length > 0 ||
-      settingRows.length > 0 ||
-      alarmRows.length > 0
-    ) {
-      const defaultOwner = state.settings?.wallet_owners?.[0] || 'Taka';
-      state.accounts = dompetRows
-        .filter((r) => r[0] && r[1])
-        .map((r, i) => {
-          const decoded = decodeOwnerFromNote(String(r[7] || ''), defaultOwner);
-          if (decoded.owner && !state.settings.wallet_owners.some((o) => o.toLowerCase() === decoded.owner.toLowerCase())) {
-            state.settings.wallet_owners.push(decoded.owner);
-          }
-          return {
-            id: String(r[0]),
-            name: String(r[1]),
-            owner: decoded.owner,
-            provider: String(r[2] || ''),
-            type: ['bank', 'ewallet', 'cash', 'credit', 'savings'].includes(r[3]) ? r[3] : 'bank',
-            balance: Number(r[4]) || 0,
-            credit_limit: Number(r[5]) || 0,
-            color_theme: String(r[6] || 'sage'),
-            note: decoded.note,
-            sort_order: Number(r[8]) || i + 1,
-            is_demo: 0,
-            created_at: now,
-            updated_at: String(r[9] || now)
-          };
-        });
-
-      const cloudHasSettingsRow =
-        settingRows.length > 0 ||
-        alarmRows.some((r) => String(r[0] || '') === '__RUMY_SETTINGS__');
-
-      if (goalRows.length > 0 || (isV2Remote && cloudHasSettingsRow)) {
-        state.goals = goalRows
-          .filter((r) => r[0] && r[1])
-          .map((r) => ({
-            id: String(r[0]),
-            name: String(r[1]),
-            icon: String(r[2] || 'shield'),
-            color: String(r[3] || 'sage'),
-            target_amount: Math.max(1, Number(r[4]) || 1),
-            saved_amount: Math.max(0, Number(r[5]) || 0),
-            deadline: r[6] ? normalizeJakartaDate(r[6], '') : '',
-            priority: ['tinggi', 'sedang', 'rendah'].includes(r[7]) ? r[7] : 'sedang',
-            status: ['active', 'completed', 'archived'].includes(r[8]) ? r[8] : 'active',
-            note: String(r[9] || ''),
-            is_demo: 0,
-            created_at: now,
-            updated_at: String(r[10] || now)
-          }));
-      } else if ((state.goals || []).length > 0) {
-        state.dirtyLocal = true;
-      }
-
-      if (budgetRows.length > 0 || (isV2Remote && cloudHasSettingsRow)) {
-        state.budgets = budgetRows
-          .filter((r) => r[0] && r[1] && r[2])
-          .map((r) => ({
-            id: String(r[0]),
-            month: normalizeJakartaMonth(r[1], fallbackMonth),
-            category: String(r[2]),
-            amount_limit: Math.max(1, Number(r[3]) || 1),
-            is_demo: 0,
-            created_at: now,
-            updated_at: String(r[4] || now)
-          }));
-      } else if ((state.budgets || []).length > 0) {
-        state.dirtyLocal = true;
-      }
-
-      state.transactions = txRows
-        .filter((r) => r[0] && r[6])
-        .map((r) => {
-          const occurredDate = normalizeJakartaDate(r[1], today);
-          return {
-            id: String(r[0]),
-            type: ['expense', 'income', 'transfer', 'savings'].includes(r[3]) ? r[3] : 'expense',
-            amount: Math.max(1, Number(r[4]) || 1),
-            category: String(r[5] || 'Lainnya'),
-            account_id: String(r[6]),
-            to_account_id: r[8] ? String(r[8]) : null,
-            goal_id: r[9] ? String(r[9]) : null,
-            note: String(r[10] || ''),
-            occurred_date: occurredDate,
-            occurred_at: String(r[2] || `${occurredDate}T12:00:00+07:00`),
-            sync_status: 'synced',
-            is_demo: 0,
-            created_at: now,
-            updated_at: String(r[12] || now)
-          };
-        });
-
-      const parsedBills = [];
-      const parsedAlarms = [];
-      let hasSettingsSnapshot = false;
-
-      // Prefer dedicated v2 Pengaturan_Alarm tab when available
-      if (settingRows.length > 0) {
-        const remoteMap = {};
-        for (const sr of settingRows) {
-          const k = String(sr[0] || '').trim();
-          const v = sr[1];
-          if (!k) continue;
-          if (k === 'daily_budget_limit' || k === 'daily_alarm_volume') {
-            remoteMap[k] = Number(v) || 0;
-          } else if (k === 'daily_alarm_enabled' || k === 'daily_alarm_warning_80') {
-            remoteMap[k] = String(v).toLowerCase() === 'true';
-          } else if (k === 'daily_alarm_muted_date') {
-            remoteMap[k] = v ? normalizeJakartaDate(v, '') : '';
-          } else if (k === 'wallet_owners' || k === 'owner_phones' || k === 'custom_expense_categories' || k === 'custom_income_categories') {
-            try {
-              remoteMap[k] = JSON.parse(String(v));
-            } catch {
-              // ignore
-            }
-          } else {
-            remoteMap[k] = String(v ?? '');
-          }
-        }
-        const activeSecrets = getInMemorySecrets();
-        state.settings = {
-          ...state.settings,
-          ...remoteMap,
-          sheets_webhook_url: activeSecrets.webhookUrl || state.settings.sheets_webhook_url || '',
-          sheets_mode: state.settings.sheets_mode || 'apps_script'
-        };
-        hasSettingsSnapshot = true;
-      }
-
-      // Prefer dedicated v2 Tenggat_Tagihan tab when available
-      if (billRows.length > 0) {
-        for (const br of billRows) {
-          if (!br[0] || !br[1]) continue;
-          parsedBills.push({
-            id: String(br[0]),
-            name: String(br[1]),
-            amount: Math.max(1, Number(br[2]) || 1),
-            due_date: normalizeJakartaDate(br[3], ''),
-            category: String(br[4] || 'Cicilan & Leasing'),
-            account_id: String(br[5] || ''),
-            recurring: br[6] === 'once' ? 'once' : 'monthly',
-            status: br[7] === 'paid' ? 'paid' : 'unpaid',
-            last_paid_date: br[8] ? normalizeJakartaDate(br[8], '') : '',
-            note: String(br[9] || ''),
-            created_at: now,
-            updated_at: String(br[10] || now)
-          });
-        }
-      }
-
-      for (const r of alarmRows) {
-        const rowId = String(r[0] || '');
-        if (!rowId) continue;
-        if (rowId === '__RUMY_SETTINGS__') {
-          if (!hasSettingsSnapshot) {
-            try {
-              const remoteSettings = JSON.parse(String(r[4] || '{}'));
-              const activeSecrets = getInMemorySecrets();
-              state.settings = {
-                ...state.settings,
-                ...remoteSettings,
-                sheets_webhook_url: activeSecrets.webhookUrl || state.settings.sheets_webhook_url || '',
-                sheets_mode: state.settings.sheets_mode || 'apps_script'
-              };
-              hasSettingsSnapshot = true;
-            } catch {
-              // ignore malformed settings json
-            }
-          }
-        } else if (rowId.startsWith('__RUMY_BILL__:')) {
-          if (billRows.length === 0) {
-            try {
-              const billObj = JSON.parse(String(r[4] || '{}'));
-              if (billObj && billObj.id && billObj.name) {
-                parsedBills.push({
-                  ...billObj,
-                  due_date: normalizeJakartaDate(billObj.due_date, ''),
-                  last_paid_date: billObj.last_paid_date ? normalizeJakartaDate(billObj.last_paid_date, '') : ''
-                });
-              }
-            } catch {
-              // ignore malformed bill json
-            }
-          }
-        } else {
-          parsedAlarms.push({
-            id: rowId,
-            triggered_date: normalizeJakartaDate(r[1], ''),
-            daily_limit: Number(r[2]) || 0,
-            spent_amount: Number(r[3]) || 0,
-            transaction_id: String(r[4] || ''),
-            acknowledged: String(r[5] || '').toLowerCase() === 'ya',
-            created_at: String(r[6] || now)
-          });
-        }
-      }
-
-      if (parsedBills.length > 0 || (isV2Remote && hasSettingsSnapshot)) {
-        state.bills = parsedBills;
-      } else if ((state.bills || []).length > 0 || Number(state.settings?.daily_budget_limit || 150000) !== 150000) {
-        // Cloud does not have bills/settings snapshot yet, but this device has local bills/settings -> push them up!
-        state.dirtyLocal = true;
-      }
-      state.alarms = parsedAlarms;
-    }
+    applyRemoteDatasetsToState(state, res);
 
     const syncedAt = nowIso();
     const needsBackfillPush = Boolean(state.dirtyLocal);
@@ -2415,6 +2618,7 @@ export const cloudApi = {
   },
 
   async clearDemo() {
+    await saveRecoveryCheckpoint('before_clear_demo');
     const state = loadState();
     state.accounts = state.accounts.filter((a) => !a.is_demo);
     state.transactions = state.transactions.filter((t) => !t.is_demo);
@@ -2432,6 +2636,7 @@ export const cloudApi = {
   },
 
   async resetAllData() {
+    await saveRecoveryCheckpoint('before_reset_all');
     const state = loadState();
     state.accounts = [];
     state.transactions = [];
@@ -2439,11 +2644,20 @@ export const cloudApi = {
     state.goals = [];
     state.bills = [];
     state.alarms = [];
+    state.deleted_tombstones = [];
     state.hydratedFromSheets = true;
+    state.dirtyLocal = true;
+    state.localWriteVersion = (Number(state.localWriteVersion) || 0) + 1;
     state.settings.demo_mode = false;
     saveState(state);
-    triggerCloudAutoSync();
     await flushVaultWrites();
+    if (state.settings.sheets_mode === 'apps_script' && state.settings.sheets_auto_sync && state.settings.sheets_webhook_url) {
+      try {
+        await cloudApi.syncSheets({ forceOverwrite: true });
+      } catch {
+        // recorded in telemetry/error log
+      }
+    }
     return {
       ok: true,
       settings: state.settings,
@@ -2507,6 +2721,9 @@ export const cloudApi = {
     delete safeSettings.sheets_api_token_configured;
     delete safeSettings.sheets_private_key;
     delete safeSettings.sheets_service_email;
+    delete safeSettings.sheets_revision;
+    delete safeSettings.sheets_script_version;
+    delete safeSettings.sync_telemetry;
     return {
       app: 'RUMY WALLET',
       version: 1,
@@ -2534,6 +2751,7 @@ export const cloudApi = {
       throw new Error('Format file backup JSON tidak valid. Pastikan file berasal dari Backup Lengkap RUMY WALLET.');
     }
 
+    await saveRecoveryCheckpoint('before_restore_backup');
     const current = loadState();
     const secrets = getInMemorySecrets();
     const normalized = normalizeStateShape({
@@ -2557,8 +2775,14 @@ export const cloudApi = {
     normalized.dirtyLocal = true;
     normalized.localWriteVersion = (Number(current.localWriteVersion) || 0) + 1;
     saveState(normalized);
-    triggerCloudAutoSync();
     await flushVaultWrites();
+    if (normalized.settings.sheets_mode === 'apps_script' && normalized.settings.sheets_auto_sync && normalized.settings.sheets_webhook_url) {
+      try {
+        await cloudApi.syncSheets({ forceOverwrite: true });
+      } catch {
+        // error recorded in telemetry
+      }
+    }
 
     return {
       ok: true,
@@ -2568,6 +2792,53 @@ export const cloudApi = {
         budgets: normalized.budgets.length,
         goals: normalized.goals.length,
         bills: normalized.bills.length
+      }
+    };
+  },
+
+  async restoreLatestCheckpoint() {
+    const restored = await restoreRecoveryCheckpoint();
+    const state = normalizeStateShape(restored.dbState || {});
+    state.dirtyLocal = true;
+    state.localWriteVersion = (Number(state.localWriteVersion) || 0) + 1;
+    saveState(state);
+    await flushVaultWrites();
+    if (state.settings.sheets_mode === 'apps_script' && state.settings.sheets_auto_sync && state.settings.sheets_webhook_url) {
+      try {
+        await cloudApi.syncSheets({ forceOverwrite: true });
+      } catch {
+        // recorded in telemetry
+      }
+    }
+    return {
+      ok: true,
+      reason: restored.reason,
+      savedAt: restored.savedAt,
+      counts: {
+        accounts: state.accounts.length,
+        transactions: state.transactions.length,
+        budgets: state.budgets.length,
+        goals: state.goals.length
+      }
+    };
+  },
+
+  async getSyncDiagnostics() {
+    const state = loadState();
+    return {
+      storageBytes: getVaultStorageUsageBytes(),
+      hasRecoveryCheckpoint: hasRecoveryCheckpoint(),
+      hasPendingChanges: hasUnsyncedLocalChanges(state),
+      scriptVersion: state.settings?.sheets_script_version || '',
+      revision: state.settings?.sheets_revision || '',
+      lastSync: state.settings?.sheets_last_sync || '',
+      lastError: state.settings?.sheets_last_error || '',
+      telemetry: state.settings?.sync_telemetry || {
+        successCount: 0,
+        failCount: 0,
+        conflictMergedCount: 0,
+        lastLatencyMs: 0,
+        lastErrorAt: ''
       }
     };
   }

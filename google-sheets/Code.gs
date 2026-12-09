@@ -119,7 +119,7 @@ function doPost(e) {
       ensureAllSheets(ss);
       return jsonResponse({
         ok: true,
-        scriptVersion: 'v2.2',
+        scriptVersion: 'v2.3',
         rateLimitRemaining: rl.remaining,
         spreadsheetName: ss.getName(),
         spreadsheetUrl: ss.getUrl(),

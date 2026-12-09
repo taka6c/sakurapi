@@ -44,6 +44,8 @@ export default function SettingsPage({
   onClearDemo,
   onExportFullBackup,
   onRestoreFullBackup,
+  onRestoreCheckpoint,
+  syncDiagnostics = null,
   onRequestResetAll,
   onNotify
 }) {
@@ -87,6 +89,7 @@ export default function SettingsPage({
   // Backup / Restore & Diagnostic Error Logs
   const [pendingRestore, setPendingRestore] = useState(null);
   const [restoringBackup, setRestoringBackup] = useState(false);
+  const [restoringCheckpoint, setRestoringCheckpoint] = useState(false);
   const [diagnosticLogs, setDiagnosticLogs] = useState(() => getErrorLogs());
   const [copiedLogs, setCopiedLogs] = useState(false);
 
@@ -120,17 +123,37 @@ export default function SettingsPage({
   async function handleAvatarUpload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 350000) {
-      onNotify('Ukuran foto maksimal 350 KB agar tetap ringan.', 'error');
+    if (file.size > 5 * 1024 * 1024) {
+      onNotify('Ukuran file foto mentah maksimal 5 MB.', 'error');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setProfileAvatar(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          const maxDim = 256;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round((img.width || 256) * scale));
+          canvas.height = Math.max(1, Math.round((img.height || 256) * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error('Gagal memproses gambar.'));
+        };
+        img.src = objectUrl;
+      });
+      formDirtyRef.current = true;
+      setProfileAvatar(dataUrl);
+      onNotify('Foto profil dikompresi otomatis agar brankas lokal tetap ringan.', 'info');
+    } catch {
+      onNotify('Gagal membaca file gambar.', 'error');
+    }
   }
 
   async function handleSaveDailyOnly() {
@@ -1354,6 +1377,75 @@ export default function SettingsPage({
             </div>
           </div>
         )}
+
+        {/* Sync Health, Storage Quota & Rolling Recovery Checkpoint */}
+        <div
+          className="rounded-2xl p-4 border space-y-3"
+          style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                Kesehatan Sync, Kuota Brankas, &amp; Checkpoint Pemulihan
+              </p>
+              <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                Statistik keandalan sinkronisasi &amp; snapshot darurat sebelum reset/pemulihan/merge bentrok
+              </p>
+            </div>
+            {onRestoreCheckpoint && syncDiagnostics?.hasRecoveryCheckpoint && (
+              <button
+                type="button"
+                disabled={restoringCheckpoint}
+                onClick={async () => {
+                  setRestoringCheckpoint(true);
+                  try {
+                    await onRestoreCheckpoint();
+                  } catch (err) {
+                    onNotify(err?.message || 'Gagal memulihkan checkpoint.', 'error');
+                  } finally {
+                    setRestoringCheckpoint(false);
+                  }
+                }}
+                className="min-h-9 px-3.5 rounded-xl text-xs font-bold border disabled:opacity-60"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              >
+                {restoringCheckpoint ? 'Memulihkan...' : 'Pulihkan Checkpoint Terakhir'}
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs tabular-nums">
+            <div className="rounded-xl p-2.5 border" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+              <p className="font-bold" style={{ color: 'var(--text-primary)' }}>
+                {((Number(syncDiagnostics?.storageBytes) || 0) / 1024).toFixed(1)} KB
+              </p>
+              <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>Kuota Brankas</p>
+            </div>
+            <div className="rounded-xl p-2.5 border" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+              <p className="font-bold" style={{ color: 'var(--income)' }}>
+                {Number(syncDiagnostics?.telemetry?.successCount) || 0}
+              </p>
+              <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>Sync Sukses</p>
+            </div>
+            <div className="rounded-xl p-2.5 border" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+              <p className="font-bold" style={{ color: 'var(--danger-ink)' }}>
+                {Number(syncDiagnostics?.telemetry?.failCount) || 0}
+              </p>
+              <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>Sync Gagal</p>
+            </div>
+            <div className="rounded-xl p-2.5 border" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+              <p className="font-bold" style={{ color: 'var(--text-primary)' }}>
+                {Number(syncDiagnostics?.telemetry?.conflictMergedCount) || 0}
+              </p>
+              <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>Bentrok Digabung</p>
+            </div>
+            <div className="rounded-xl p-2.5 border col-span-2 sm:col-span-1" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+              <p className="font-bold" style={{ color: 'var(--text-primary)' }}>
+                {syncDiagnostics?.scriptVersion || '-'} ({Number(syncDiagnostics?.telemetry?.lastLatencyMs) || 0} ms)
+              </p>
+              <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>Apps Script &amp; Latensi</p>
+            </div>
+          </div>
+        </div>
 
         {/* Diagnostic Error Tracking Panel */}
         <div

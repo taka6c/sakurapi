@@ -129,5 +129,7 @@ export const api = {
   reconcilePartnerDataAndZeroCash: () => cloudApi.reconcilePartnerDataAndZeroCash(),
   reconcileWalletActualBalance: (accountId, actualBalance) => cloudApi.reconcileWalletActualBalance(accountId, actualBalance),
   exportFullBackup: () => cloudApi.exportFullBackup(),
-  restoreFullBackup: (backupObj) => cloudApi.restoreFullBackup(backupObj)
+  restoreFullBackup: (backupObj) => cloudApi.restoreFullBackup(backupObj),
+  restoreLatestCheckpoint: () => cloudApi.restoreLatestCheckpoint(),
+  getSyncDiagnostics: () => cloudApi.getSyncDiagnostics()
 };

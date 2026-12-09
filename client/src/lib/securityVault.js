@@ -1,4 +1,5 @@
 const VAULT_STORAGE_KEY = 'sakurapi_vault_v1';
+const RECOVERY_STORAGE_KEY = 'sakurapi_recovery_v1';
 const LEGACY_DB_KEY = 'sakurapi_cloud_db_v1';
 const PBKDF2_ITERATIONS = 200000;
 
@@ -6,6 +7,7 @@ let activeCryptoKey = null;
 let memorySecrets = null;
 let memoryDbState = null;
 let writeQueue = Promise.resolve();
+let lastPersistError = null;
 
 function getCrypto() {
   const c = globalThis.crypto;
@@ -86,7 +88,17 @@ async function persistCurrentVault() {
     secrets: memorySecrets,
     dbState: memoryDbState
   });
-  localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(envelope));
+  try {
+    localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(envelope));
+    lastPersistError = null;
+  } catch (err) {
+    const isQuota = err?.name === 'QuotaExceededError' || err?.code === 22 || err?.code === 1014;
+    const wrapped = isQuota
+      ? new Error('Kuota penyimpanan browser penuh (QuotaExceededError). Hapus foto profil besar atau unduh backup JSON lalu bersihkan data contoh.')
+      : err;
+    lastPersistError = wrapped;
+    throw wrapped;
+  }
 }
 
 export function hasVault() {
@@ -128,6 +140,80 @@ export function queueEncryptedDbSave(nextDbState) {
 
 export async function flushVaultWrites() {
   await writeQueue;
+  if (lastPersistError) {
+    const err = lastPersistError;
+    lastPersistError = null;
+    throw err;
+  }
+}
+
+export function getVaultStorageUsageBytes() {
+  try {
+    const vLen = (localStorage.getItem(VAULT_STORAGE_KEY) || '').length * 2;
+    const rLen = (localStorage.getItem(RECOVERY_STORAGE_KEY) || '').length * 2;
+    return vLen + rLen;
+  } catch {
+    return 0;
+  }
+}
+
+export function hasRecoveryCheckpoint() {
+  try {
+    return Boolean(localStorage.getItem(RECOVERY_STORAGE_KEY));
+  } catch {
+    return false;
+  }
+}
+
+export async function saveRecoveryCheckpoint(reason = 'auto') {
+  if (!isVaultUnlocked()) {
+    throw new Error('VAULT_LOCKED');
+  }
+  const envelope = await encryptWithKey(activeCryptoKey, activeSaltBytes, PBKDF2_ITERATIONS, {
+    v: 1,
+    reason: String(reason || 'auto'),
+    savedAt: new Date().toISOString(),
+    dbState: JSON.parse(JSON.stringify(memoryDbState))
+  });
+  try {
+    localStorage.setItem(RECOVERY_STORAGE_KEY, JSON.stringify(envelope));
+  } catch (err) {
+    // Recovery checkpoint is best-effort if quota is tight so main operation is not blocked
+    if (err?.name !== 'QuotaExceededError') throw err;
+  }
+}
+
+export async function restoreRecoveryCheckpoint() {
+  if (!isVaultUnlocked()) {
+    throw new Error('VAULT_LOCKED');
+  }
+  const raw = localStorage.getItem(RECOVERY_STORAGE_KEY);
+  if (!raw) {
+    throw new Error('Belum ada checkpoint pemulihan di perangkat ini.');
+  }
+  const envelope = JSON.parse(raw);
+  let plainBuf;
+  try {
+    plainBuf = await getCrypto().subtle.decrypt(
+      { name: 'AES-GCM', iv: base64UrlToBytes(envelope.iv) },
+      activeCryptoKey,
+      base64UrlToBytes(envelope.ct)
+    );
+  } catch {
+    throw new Error('Checkpoint tidak dapat dibuka dengan kunci sesi aktif.');
+  }
+  const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
+  if (!parsed?.dbState || typeof parsed.dbState !== 'object') {
+    throw new Error('Isi checkpoint pemulihan tidak valid.');
+  }
+  memoryDbState = JSON.parse(JSON.stringify(parsed.dbState));
+  writeQueue = writeQueue.then(() => persistCurrentVault());
+  await flushVaultWrites();
+  return {
+    reason: String(parsed.reason || 'auto'),
+    savedAt: String(parsed.savedAt || ''),
+    dbState: getInMemoryDbState()
+  };
 }
 
 export async function updateVaultSecrets({ webhookUrl, apiToken }) {
@@ -142,6 +228,15 @@ export async function updateVaultSecrets({ webhookUrl, apiToken }) {
   }
   writeQueue = writeQueue.then(() => persistCurrentVault());
   await writeQueue;
+  // Also refresh recovery checkpoint encryption with the rotated key if a checkpoint exists
+  try {
+    const recRaw = localStorage.getItem(RECOVERY_STORAGE_KEY);
+    if (recRaw) {
+      await saveRecoveryCheckpoint('passphrase_rotated');
+    }
+  } catch {
+    // ignore recovery re-key failure
+  }
 }
 
 export function generateRandomAccessToken(byteLen = 24) {
@@ -271,6 +366,15 @@ export async function changeVaultPassphrase(currentPassphrase, nextPassphrase) {
   activeSaltBytes = newSalt;
   writeQueue = writeQueue.then(() => persistCurrentVault());
   await writeQueue;
+  // Also refresh recovery checkpoint encryption with the rotated key if a checkpoint exists
+  try {
+    const recRaw = localStorage.getItem(RECOVERY_STORAGE_KEY);
+    if (recRaw) {
+      await saveRecoveryCheckpoint('passphrase_rotated');
+    }
+  } catch {
+    // ignore recovery re-key failure
+  }
 }
 
 export function lockVault() {
@@ -285,6 +389,7 @@ export async function resetDeviceVault() {
   lockVault();
   try {
     localStorage.removeItem(VAULT_STORAGE_KEY);
+    localStorage.removeItem(RECOVERY_STORAGE_KEY);
     localStorage.removeItem(LEGACY_DB_KEY);
   } catch {
     // ignore

@@ -68,6 +68,9 @@ export default function App() {
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [swUpdateReg, setSwUpdateReg] = useState(null);
+  const [syncDiagnostics, setSyncDiagnostics] = useState(null);
   const [toast, setToast] = useState(null);
 
   const notify = useCallback((message, tone = 'info') => {
@@ -113,6 +116,7 @@ export default function App() {
     setImportModalOpen(false);
     setAlarmModalOpen(false);
     setResetModalOpen(false);
+    setSyncDiagnostics(null);
     setLoading(true);
     setLoadError('');
     setLockMessage(reason || '');
@@ -122,14 +126,15 @@ export default function App() {
   const refreshAll = useCallback(async (targetMonth = month, targetInsights = insightsFilter) => {
     if (!isVaultUnlocked()) return;
     try {
-      const [accRes, txRes, budRes, goalRes, billRes, insRes, setRes] = await Promise.all([
+      const [accRes, txRes, budRes, goalRes, billRes, insRes, setRes, diagRes] = await Promise.all([
         api.getAccounts(),
         api.getTransactions({ limit: 300 }),
         api.getBudgets(targetMonth),
         api.getGoals(),
         api.getBills(),
         api.getInsights(targetInsights),
-        api.getSettings()
+        api.getSettings(),
+        api.getSyncDiagnostics().catch(() => null)
       ]);
 
       setAccounts(accRes.accounts || []);
@@ -142,6 +147,7 @@ export default function App() {
       setSettings(setRes.settings || {});
       setDailyBudget(setRes.dailyBudget || txRes.dailyBudget || null);
       setAlarms(setRes.alarms || []);
+      if (diagRes) setSyncDiagnostics(diagRes);
       setLoadError('');
     } catch (err) {
       if (err?.message === 'VAULT_LOCKED') {
@@ -159,6 +165,36 @@ export default function App() {
     setLoading(true);
     refreshAll(month, insightsFilter);
   }, [unlocked, month, insightsFilter, refreshAll]);
+
+  // Network online/offline tracking & auto-flush queued writes on reconnect
+  useEffect(() => {
+    const onOnline = async () => {
+      setIsOnline(true);
+      if (!isVaultUnlocked()) return;
+      try {
+        await api.syncTwoWay();
+        await refreshAll(month, insightsFilter);
+        notify('Koneksi kembali aktif. Sinkronisasi Google Sheets diperbarui.', 'success');
+      } catch (err) {
+        recordErrorLog('App.onlineReconnect', err, { level: 'warn' });
+      }
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+      notify('Perangkat sedang offline. Perubahan disimpan terenkripsi dan diantrekan otomatis.', 'warning');
+    };
+    const onSwUpdate = (ev) => {
+      setSwUpdateReg(ev?.detail?.registration || null);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('rumy-sw-update', onSwUpdate);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('rumy-sw-update', onSwUpdate);
+    };
+  }, [month, insightsFilter, refreshAll, notify]);
 
   // 15-minute idle auto-lock when unlocked
   const idleTimerRef = useRef(null);
@@ -502,6 +538,15 @@ export default function App() {
     );
   }
 
+  async function handleRestoreCheckpoint() {
+    const res = await api.restoreLatestCheckpoint();
+    await refreshAll(month);
+    notify(
+      `Checkpoint dipulihkan (${res.counts?.accounts || 0} dompet, ${res.counts?.transactions || 0} transaksi).`,
+      'success'
+    );
+  }
+
   async function handleConfirmResetAll() {
     setResetting(true);
     try {
@@ -544,6 +589,8 @@ export default function App() {
         onSyncNow={handleSyncNow}
         onLockNow={() => handleLockNow('Aplikasi dikunci secara manual.')}
         syncing={syncing}
+        isOnline={isOnline}
+        hasPendingSync={Boolean(syncDiagnostics?.hasPendingChanges)}
       >
         {loading ? (
           <LoadingState />
@@ -639,6 +686,8 @@ export default function App() {
                     onClearDemo={handleClearDemo}
                     onExportFullBackup={handleExportFullBackup}
                     onRestoreFullBackup={handleRestoreFullBackup}
+                    onRestoreCheckpoint={handleRestoreCheckpoint}
+                    syncDiagnostics={syncDiagnostics}
                     onRequestResetAll={() => setResetModalOpen(true)}
                     onNotify={notify}
                   />
@@ -752,6 +801,38 @@ export default function App() {
           </div>
         </div>
       </Modal>
+
+      {/* PWA Update Available Banner */}
+      {swUpdateReg && (
+        <div
+          role="status"
+          className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl px-4 py-3 border flex items-center justify-between gap-3"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--sage-600)',
+            color: 'var(--text-primary)',
+            boxShadow: 'var(--shadow-lift)'
+          }}
+        >
+          <span className="text-xs font-semibold">Pembaruan aplikasi tersedia.</span>
+          <button
+            type="button"
+            onClick={() => {
+              const waiting = swUpdateReg?.waiting;
+              if (waiting) {
+                navigator.serviceWorker?.addEventListener('controllerchange', () => window.location.reload(), { once: true });
+                waiting.postMessage({ type: 'SKIP_WAITING' });
+              } else {
+                window.location.reload();
+              }
+            }}
+            className="min-h-9 px-3 py-1.5 rounded-xl text-xs font-bold text-white shrink-0"
+            style={{ backgroundColor: 'var(--sage-btn)' }}
+          >
+            Muat Ulang
+          </button>
+        </div>
+      )}
 
       {/* Accessible Status Toast */}
       <AnimatePresence>

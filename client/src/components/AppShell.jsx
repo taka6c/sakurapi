@@ -18,6 +18,8 @@ export default function AppShell({
   onSyncNow,
   onLockNow,
   syncing,
+  isOnline = true,
+  hasPendingSync = false,
   children
 }) {
   const sheetsActive = settings?.sheets_mode && settings.sheets_mode !== 'none';
@@ -96,16 +98,32 @@ export default function AppShell({
               onClick={sheetsActive ? onSyncNow : () => onSelectTab('settings')}
               disabled={syncing}
               aria-label={sheetsActive ? 'Sinkronkan ke Google Spreadsheet' : 'Atur Google Sheets'}
-              title={sheetsActive ? 'Sinkronkan Google Sheets' : 'Atur Google Sheets'}
+              title={
+                !isOnline
+                  ? 'Perangkat sedang offline (perubahan diantrekan lokal)'
+                  : hasPendingSync
+                    ? 'Ada perubahan lokal menunggu sinkronisasi'
+                    : sheetsActive
+                      ? 'Sinkronkan Google Sheets'
+                      : 'Atur Google Sheets'
+              }
               className="min-h-9 px-2.5 sm:px-3 rounded-xl border flex items-center gap-1.5 text-xs font-semibold"
               style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                color: sheetsActive ? 'var(--income)' : 'var(--text-secondary)'
+                backgroundColor: !isOnline ? 'var(--warning-bg)' : 'var(--bg-surface)',
+                borderColor: !isOnline ? 'var(--warning)' : 'var(--border-subtle)',
+                color: !isOnline
+                  ? 'var(--warning-ink)'
+                  : hasPendingSync
+                    ? '#FBBF24'
+                    : sheetsActive
+                      ? 'var(--income)'
+                      : 'var(--text-secondary)'
               }}
             >
               <SyncIcon size={14} className={syncing ? 'animate-spin' : ''} />
-              <span className="hidden sm:inline">{sheetsActive ? 'Sheets' : 'Lokal'}</span>
+              <span className="hidden sm:inline">
+                {!isOnline ? 'Offline' : hasPendingSync ? 'Antre Sync' : sheetsActive ? 'Sheets' : 'Lokal'}
+              </span>
             </button>
 
             <button
